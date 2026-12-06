@@ -10,10 +10,10 @@ export interface AgentTask {
   controller: AbortController;
   status: AgentTaskStatus;
   createdAt: number;
-  sessionId?: string;
-  startedAt?: number;
-  finishedAt?: number;
-  result?: AgentRunResult;
+  sessionId?: string | undefined;
+  startedAt?: number | undefined;
+  finishedAt?: number | undefined;
+  result?: AgentRunResult | undefined;
 }
 
 export interface AgentSchedulerOptions {

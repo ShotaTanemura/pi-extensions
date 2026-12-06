@@ -19,38 +19,38 @@ const MAX_LINE_BYTES = 4 * 1024 * 1024;
 export interface AgentRunRequest {
   agent: AgentDefinition;
   prompt: string;
-  model?: string;
-  thinkingLevel?: ThinkingLevel;
-  tools?: string[];
-  noMcp?: boolean;
+  model?: string | undefined;
+  thinkingLevel?: ThinkingLevel | undefined;
+  tools?: string[] | undefined;
+  noMcp?: boolean | undefined;
   cwd: string;
-  worktree?: WorktreeInfo;
+  worktree?: WorktreeInfo | undefined;
   approve: boolean;
   timeoutMs: number;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 export interface AgentRunResult {
   status: "completed" | "failed" | "aborted";
   output: string;
   usage: Usage;
-  provider?: string;
-  model?: string;
+  provider?: string | undefined;
+  model?: string | undefined;
   turns: number;
   toolCalls: number;
   durationMs: number;
-  error?: string;
-  stderr?: string;
-  exitCode?: number | null;
-  timedOut?: boolean;
+  error?: string | undefined;
+  stderr?: string | undefined;
+  exitCode?: number | null | undefined;
+  timedOut?: boolean | undefined;
 }
 
 export interface BuiltAgentArgs {
-  model?: string;
-  thinkingLevel?: string;
-  tools?: string[];
-  noMcp?: boolean;
-  promptPath?: string;
+  model?: string | undefined;
+  thinkingLevel?: string | undefined;
+  tools?: string[] | undefined;
+  noMcp?: boolean | undefined;
+  promptPath?: string | undefined;
   approve: boolean;
 }
 
@@ -160,6 +160,7 @@ function inheritedExtensionArgs(): string[] {
   const args: string[] = [];
   for (let index = 0; index < process.argv.length; index++) {
     const arg = process.argv[index];
+    if (!arg) continue;
     if (arg.startsWith("--extension=")) {
       args.push(
         `--extension=${absoluteExtensionPath(arg.slice("--extension=".length))}`,

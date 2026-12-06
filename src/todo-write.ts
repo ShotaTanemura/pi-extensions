@@ -76,8 +76,8 @@ class TodoListComponent {
   private readonly todos: Todo[];
   private readonly theme: Theme;
   private readonly onClose: () => void;
-  private cachedWidth?: number;
-  private cachedLines?: string[];
+  private cachedWidth?: number | undefined;
+  private cachedLines?: string[] | undefined;
 
   constructor(todos: Todo[], theme: Theme, onClose: () => void) {
     this.todos = todos;

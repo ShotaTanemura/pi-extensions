@@ -42,7 +42,9 @@ describe("agent definitions", () => {
       [project],
     );
     expect(merged).toHaveLength(1);
-    expect(merged[0].source).toBe("builtin");
+    const first = merged[0];
+    if (!first) throw new Error("expected a merged agent");
+    expect(first.source).toBe("builtin");
   });
 
   test("user definitions fill gaps and project definitions cannot shadow them", () => {
@@ -87,13 +89,15 @@ describe("agent definitions", () => {
     writeFileSync(join(dir, "broken.md"), "---\ndescription: [unclosed\n---\n");
     const agents = loadAgentsFromDir(dir, "user");
     expect(agents).toHaveLength(1);
-    expect(agents[0]).toMatchObject({
+    const agent = agents[0];
+    if (!agent) throw new Error("expected a loaded agent");
+    expect(agent).toMatchObject({
       name: "worker",
       description: "Does work",
       tools: ["read", "bash"],
       model: "sonnet",
       source: "user",
     });
-    expect(agents[0].systemPrompt).toContain("You work.");
+    expect(agent.systemPrompt).toContain("You work.");
   });
 });

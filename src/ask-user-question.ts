@@ -75,9 +75,9 @@ const AskUserQuestionParams = Type.Object({
 
 interface RenderOption {
   label: string;
-  description?: string;
-  preview?: string;
-  isOther?: boolean;
+  description?: string | undefined;
+  preview?: string | undefined;
+  isOther?: boolean | undefined;
 }
 
 function errorResult(message: string): {
@@ -115,7 +115,7 @@ async function askWithDialogs(
       const value = await ctx.ui.input(
         `${title}\n${hint}`,
         "comma-separated numbers",
-        { signal },
+        signal ? { signal } : undefined,
       );
       if (value === undefined) return toResult(questions, answers, true);
       const chosen = parseMultiSelectInput(value, question.options.length);
@@ -129,7 +129,9 @@ async function askWithDialogs(
         id: question.id,
         header: question.header,
         question: question.question,
-        labels: chosen.map((index) => question.options[index].label),
+        labels: chosen
+          .map((index) => question.options[index]?.label)
+          .filter((label): label is string => Boolean(label)),
         wasCustom: false,
         indices: chosen.map((index) => index + 1),
       });
@@ -139,12 +141,18 @@ async function askWithDialogs(
     const labels = question.options.map(
       (option, index) => `${index + 1}. ${option.label}`,
     );
-    const choice = await ctx.ui.select(title, [...labels, "Type something."], {
-      signal,
-    });
+    const choice = await ctx.ui.select(
+      title,
+      [...labels, "Type something."],
+      signal ? { signal } : undefined,
+    );
     if (choice === undefined) return toResult(questions, answers, true);
     if (choice === "Type something.") {
-      const typed = await ctx.ui.input(title, "Your answer", { signal });
+      const typed = await ctx.ui.input(
+        title,
+        "Your answer",
+        signal ? { signal } : undefined,
+      );
       if (typed === undefined) return toResult(questions, answers, true);
       answers.push({
         id: question.id,
@@ -430,6 +438,7 @@ async function askWithCustomUI(
           const tabs: string[] = [];
           for (let i = 0; i < questions.length; i++) {
             const question = questions[i];
+            if (!question) continue;
             const active = i === currentTab;
             const answered = answers.has(question.id);
             const box = answered ? "■" : "□";
@@ -507,6 +516,7 @@ async function askWithCustomUI(
             const chosen = selected.get(question.id) ?? new Set<number>();
             for (let i = 0; i < options.length; i++) {
               const option = options[i];
+              if (!option) continue;
               const active = i === optionIndex;
               const isOther = option.isOther === true;
               const prefix = active ? theme.fg("accent", "> ") : "  ";
@@ -651,7 +661,7 @@ export function registerAskUserQuestion(pi: ExtensionAPI): void {
               { type: "text", text: formatQuestionnaireResult(result) },
             ],
             details: result,
-            isError: result.error || result.cancelled ? true : undefined,
+            ...(result.error || result.cancelled ? { isError: true } : {}),
           };
         }
 
@@ -662,7 +672,7 @@ export function registerAskUserQuestion(pi: ExtensionAPI): void {
               { type: "text", text: formatQuestionnaireResult(result) },
             ],
             details: result,
-            isError: result.error || result.cancelled ? true : undefined,
+            ...(result.error || result.cancelled ? { isError: true } : {}),
           };
         }
       } catch (error) {

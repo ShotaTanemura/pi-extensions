@@ -15,11 +15,11 @@ export type AgentSource = "builtin" | "user" | "project";
 export interface AgentDefinition {
   name: string;
   description: string;
-  tools?: string[];
-  model?: string;
+  tools?: string[] | undefined;
+  model?: string | undefined;
   systemPrompt: string;
   source: AgentSource;
-  filePath?: string;
+  filePath?: string | undefined;
 }
 
 const MAX_AGENT_BYTES = 256 * 1024;

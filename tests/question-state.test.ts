@@ -12,6 +12,12 @@ import {
   truncateHeader,
 } from "../src/question-state.ts";
 
+function at<T>(items: T[], index: number): T {
+  const item = items[index];
+  if (!item) throw new Error(`missing fixture at index ${index}`);
+  return item;
+}
+
 const questions = normalizeQuestions([
   {
     header: "A very long header",
@@ -29,8 +35,8 @@ const questions = normalizeQuestions([
 describe("question state", () => {
   test("truncates headers and assigns ids", () => {
     expect(truncateHeader("A very long header", "Q1")).toBe("A very long ");
-    expect(questions[0].id).toBe("q1");
-    expect(questions[0].header.length).toBe(12);
+    expect(at(questions, 0).id).toBe("q1");
+    expect(at(questions, 0).header.length).toBe(12);
   });
 
   test("sanitizes headers and option text", () => {
@@ -41,10 +47,10 @@ describe("question state", () => {
         options: [{ label: "A\u0007", description: "B\u001b[31m" }],
       },
     ]);
-    expect(safe[0].header).not.toContain("\u001b");
-    expect(safe[0].question).not.toContain("\u001b");
-    expect(safe[0].options[0].label).not.toContain("\u0007");
-    expect(safe[0].options[0].description).not.toContain("\u001b");
+    expect(at(safe, 0).header).not.toContain("\u001b");
+    expect(at(safe, 0).question).not.toContain("\u001b");
+    expect(at(at(safe, 0).options, 0).label).not.toContain("\u0007");
+    expect(at(at(safe, 0).options, 0).description).not.toContain("\u001b");
   });
 
   test("toggles multi-select indices", () => {
@@ -74,7 +80,7 @@ describe("question state", () => {
         ],
       },
     ]);
-    expect(wide[0].options.length).toBe(5);
+    expect(at(wide, 0).options.length).toBe(5);
   });
 
   test("clears a saved multi-select answer when the user edits the selection", () => {
@@ -89,13 +95,13 @@ describe("question state", () => {
       indices: [1],
     });
     selected.set("q2", new Set([0]));
-    toggleMultiSelectEdit(answers, selected, questions[1], 0);
+    toggleMultiSelectEdit(answers, selected, at(questions, 1), 0);
     expect(answers.has("q2")).toBe(false);
     expect([...(selected.get("q2") ?? [])]).toEqual([]);
   });
 
   test("maps selected indices to labels", () => {
-    expect(selectedLabels(questions[1], new Set([0, 1]))).toEqual([
+    expect(selectedLabels(at(questions, 1), new Set([0, 1]))).toEqual([
       "Unit",
       "Integration",
     ]);

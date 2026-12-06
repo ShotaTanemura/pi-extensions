@@ -153,6 +153,8 @@ describe("agent scheduler", () => {
     expect(second.status).toBe("aborted");
     expect(first.status).toBe("running");
     expect(started).toBe(1);
-    expect(finished[0].id).toBe(second.id);
+    const finishedTask = finished[0];
+    if (!finishedTask) throw new Error("expected a finished task");
+    expect(finishedTask.id).toBe(second.id);
   });
 });

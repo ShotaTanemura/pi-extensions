@@ -33,6 +33,7 @@ export function rewriteSkillAlias(text: string): string | undefined {
   const match = /^(\s*)(\/[a-z0-9-]+)(?:\s+([\s\S]*))?$/i.exec(text);
   if (!match) return undefined;
   const [, , rawCommand, rest] = match;
+  if (!rawCommand) return undefined;
   const command = rawCommand.slice(1).toLowerCase();
   if (!SKILL_COMMANDS.has(command)) return undefined;
   const suffix = rest && rest.trim().length > 0 ? ` ${rest.trimStart()}` : "";

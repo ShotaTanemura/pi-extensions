@@ -3,16 +3,16 @@ import { dirname, join } from "node:path";
 
 export interface SkillEntry {
   name: string;
-  description?: string;
+  description?: string | undefined;
   filePath: string;
   baseDir: string;
-  source?: string;
-  scope?: string;
+  source?: string | undefined;
+  scope?: string | undefined;
 }
 
 export interface SkillQuery {
   raw: string;
-  namespace?: string;
+  namespace?: string | undefined;
   name: string;
 }
 
@@ -66,9 +66,8 @@ export function resolveSkillEntry(
     return { error: `Unknown skill: ${query.raw || query.name}.` };
   }
 
-  if (matches.length === 1) {
-    return { entry: matches[0] };
-  }
+  const [onlyMatch] = matches;
+  if (matches.length === 1 && onlyMatch) return { entry: onlyMatch };
 
   if (query.namespace) {
     const namespace = query.namespace.toLowerCase();
@@ -77,7 +76,9 @@ export function resolveSkillEntry(
       const base = entry.baseDir.toLowerCase();
       return source.includes(namespace) || base.includes(namespace);
     });
-    if (preferred.length === 1) return { entry: preferred[0] };
+    const [preferredEntry] = preferred;
+    if (preferred.length === 1 && preferredEntry)
+      return { entry: preferredEntry };
     if (preferred.length > 1)
       return { error: `Ambiguous skill: ${query.raw}.`, candidates: preferred };
   }
@@ -87,8 +88,12 @@ export function resolveSkillEntry(
 
 export function skillEntryFromCommand(command: {
   name: string;
-  description?: string;
-  sourceInfo: { path: string; source?: string; scope?: string };
+  description?: string | undefined;
+  sourceInfo: {
+    path: string;
+    source?: string | undefined;
+    scope?: string | undefined;
+  };
 }): SkillEntry {
   const name = command.name.replace(/^skill:/, "");
   const filePath = skillFilePath(command.sourceInfo.path);

@@ -64,9 +64,11 @@ describe("resolveSkillEntry", () => {
   });
 
   test("fails closed on ambiguity", () => {
+    const meMode = skills[0];
+    if (!meMode) throw new Error("missing skill fixture");
     const duplicate = [
       ...skills,
-      { ...skills[0], baseDir: "/other/me-mode", source: "other" },
+      { ...meMode, baseDir: "/other/me-mode", source: "other" },
     ];
     const result = resolveSkillEntry(duplicate, "me-mode");
     expect(result.entry).toBeUndefined();
@@ -75,9 +77,11 @@ describe("resolveSkillEntry", () => {
   });
 
   test("uses namespace to break ambiguity", () => {
+    const meMode = skills[0];
+    if (!meMode) throw new Error("missing skill fixture");
     const duplicate = [
       ...skills,
-      { ...skills[0], baseDir: "/other/me-mode", source: "other" },
+      { ...meMode, baseDir: "/other/me-mode", source: "other" },
     ];
     const result = resolveSkillEntry(duplicate, "me-stack:me-mode");
     expect(result.entry?.source).toBe("me-stack");

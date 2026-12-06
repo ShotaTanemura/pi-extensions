@@ -6,7 +6,7 @@ import {
 export const MAX_SKILL_BYTES = 64 * 1024;
 
 export interface ParsedSkillContent {
-  description?: string;
+  description?: string | undefined;
   body: string;
   totalBytes: number;
   truncated: boolean;

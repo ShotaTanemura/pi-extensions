@@ -69,24 +69,24 @@ interface AgentDetails {
   agent: string;
   mode: "foreground" | "background";
   status: string;
-  taskId?: string;
-  model?: string;
+  taskId?: string | undefined;
+  model?: string | undefined;
   turns: number;
   toolCalls: number;
   durationMs: number;
-  usage?: Usage;
-  error?: string;
-  note?: string;
-  worktreePath?: string;
-  worktreeBranch?: string;
+  usage?: Usage | undefined;
+  error?: string | undefined;
+  note?: string | undefined;
+  worktreePath?: string | undefined;
+  worktreeBranch?: string | undefined;
 }
 
 interface ResolvedRequest {
-  agent?: AgentDefinition;
-  request?: Omit<AgentRunRequest, "signal" | "timeoutMs">;
-  note?: string;
-  error?: string;
-  worktreeRequested?: boolean;
+  agent?: AgentDefinition | undefined;
+  request?: Omit<AgentRunRequest, "signal" | "timeoutMs"> | undefined;
+  note?: string | undefined;
+  error?: string | undefined;
+  worktreeRequested?: boolean | undefined;
 }
 
 export function childToolList(
@@ -450,7 +450,7 @@ export function registerAgent(pi: ExtensionAPI): void {
           resolved.request.worktree,
         ),
         usage: result.usage,
-        isError: result.status === "completed" ? undefined : true,
+        ...(result.status === "completed" ? {} : { isError: true }),
       };
     },
 
@@ -551,6 +551,7 @@ export function registerAgent(pi: ExtensionAPI): void {
       if (choice === "Kill all") scheduler.killAll();
       else {
         const id = choice.split(" ")[0];
+        if (!id) return;
         scheduler.kill(id);
       }
     },

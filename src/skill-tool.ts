@@ -15,7 +15,7 @@ import {
 
 interface SkillDetails {
   name: string;
-  description?: string;
+  description?: string | undefined;
   baseDir: string;
   filePath: string;
   lines: number;

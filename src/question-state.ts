@@ -6,8 +6,8 @@ import {
 
 export interface RawQuestionOption {
   label: string;
-  description?: string;
-  preview?: string;
+  description?: string | undefined;
+  preview?: string | undefined;
 }
 
 export interface RawQuestion {
