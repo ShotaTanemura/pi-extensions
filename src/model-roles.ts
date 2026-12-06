@@ -34,11 +34,11 @@ const ROLE_ALIASES: Record<string, ModelRole> = {
 const ROLE_NAMES = new Set<ModelRole>(["judgment", "worker", "explorer"]);
 const MAX_CONFIG_BYTES = 64 * 1024;
 
-export function configPath(): string {
+function configPath(): string {
   return join(getAgentDir(), "claude-compat.json");
 }
 
-export function loadCompatConfig(): CompatConfig {
+function loadCompatConfig(): CompatConfig {
   try {
     const raw = readFileSync(configPath(), "utf8").slice(0, MAX_CONFIG_BYTES);
     const parsed = JSON.parse(raw) as unknown;

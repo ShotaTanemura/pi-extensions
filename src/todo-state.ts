@@ -1,6 +1,6 @@
 import { sanitizeInline } from "./sanitize.ts";
 
-export type TodoStatus = "pending" | "in_progress" | "completed";
+type TodoStatus = "pending" | "in_progress" | "completed";
 
 export interface Todo {
   content: string;

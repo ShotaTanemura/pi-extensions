@@ -10,7 +10,7 @@ import {
 
 import { sanitizeInline } from "./sanitize.ts";
 
-export type AgentSource = "builtin" | "user" | "project";
+type AgentSource = "builtin" | "user" | "project";
 
 export interface AgentDefinition {
   name: string;
@@ -202,7 +202,7 @@ export function mergeAgentDefinitions(
   return [...merged.values()];
 }
 
-export function discoverAgents(
+function discoverAgents(
   cwd: string,
   projectTrusted: boolean,
 ): AgentDefinition[] {

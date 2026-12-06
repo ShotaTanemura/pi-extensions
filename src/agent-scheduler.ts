@@ -1,7 +1,7 @@
 import type { AgentRunRequest, AgentRunResult } from "./agent-runner.ts";
 import { emptyUsage } from "./agent-runner.ts";
 
-export type AgentTaskStatus =
+type AgentTaskStatus =
   "queued" | "running" | "completed" | "failed" | "aborted";
 
 export interface AgentTask {

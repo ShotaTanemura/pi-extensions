@@ -4,7 +4,7 @@ import {
   sliceCodePoints,
 } from "./sanitize.ts";
 
-export interface RawQuestionOption {
+interface RawQuestionOption {
   label: string;
   description?: string | undefined;
   preview?: string | undefined;
