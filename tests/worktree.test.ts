@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 import {
   createAgentWorktree,
+  gitEnv,
   removeAgentWorktree,
   worktreeCwd,
 } from "../src/worktree.ts";
@@ -22,6 +23,7 @@ function git(cwd: string, ...args: string[]): string {
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    env: gitEnv(),
   }).trim();
 }
 
