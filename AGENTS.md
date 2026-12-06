@@ -7,8 +7,12 @@ the same commands:
 
 ```bash
 bun run check
-bunx prek run --all-files
+prek run --all-files
 ```
+
+`prek` is installed separately, as `README.md` describes. It is not a
+dependency, so `bunx prek` would download the npm package, whose binary does not
+start on NixOS.
 
 Never bypass a hook with `--no-verify`. If a gate fails, fix the finding.
 

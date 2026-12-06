@@ -28,4 +28,14 @@ describe("sanitize", () => {
     expect(sliceCodePoints("😀😀", 1)).toBe("😀");
     expect(sliceCodePoints("abc", 2)).toBe("ab");
   });
+
+  test("converts primitives and drops non-primitive values", () => {
+    expect(sanitizeInline(42, 100)).toBe("42");
+    expect(sanitizeInline(true, 100)).toBe("true");
+    expect(sanitizeMultiline(0, 100)).toBe("0");
+    expect(sanitizeInline({ a: 1 }, 100)).toBe("");
+    expect(sanitizeMultiline([1, 2], 100)).toBe("");
+    expect(sanitizeInline(null, 100)).toBe("");
+    expect(sanitizeInline(undefined, 100)).toBe("");
+  });
 });

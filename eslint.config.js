@@ -11,8 +11,10 @@ export default tseslint.config({
     },
   },
   rules: {
-    // Pi event handlers and tool execute methods are async by contract, so a
-    // synchronous implementation still has to carry the async keyword.
+    // Seven call sites are Pi contracts that are async by declaration: pi.on
+    // event handlers and registerTool execute methods. One more is an async
+    // test double. The rule cannot be satisfied there without changing those
+    // signatures, so it is off for the whole project.
     "@typescript-eslint/require-await": "off",
     "@typescript-eslint/consistent-type-imports": "error",
     "@typescript-eslint/no-unnecessary-condition": "error",
