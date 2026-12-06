@@ -21,7 +21,6 @@ import {
   parseMultiSelectInput,
   type Question,
   type QuestionnaireResult,
-  type RawQuestion,
   selectedLabels,
   toggleMultiSelectEdit,
 } from "./question-state.ts";
@@ -634,7 +633,7 @@ export function registerAskUserQuestion(pi: ExtensionAPI): void {
         return errorResult("No questions were provided.");
       }
 
-      const questions = normalizeQuestions(params.questions as RawQuestion[]);
+      const questions = normalizeQuestions(params.questions);
       if (
         questions.some(
           (question) =>

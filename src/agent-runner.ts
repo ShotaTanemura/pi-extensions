@@ -4,8 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { Message, Usage } from "@earendil-works/pi-ai";
-import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { Usage } from "@earendil-works/pi-ai";
 import { truncateHead } from "@earendil-works/pi-coding-agent";
 
 import type { AgentDefinition } from "./agent-definitions.ts";
@@ -69,7 +68,16 @@ function number(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-function addUsage(total: Usage, usage: Usage): void {
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function addUsage(total: Usage, raw: unknown): void {
+  const usage = asRecord(raw);
+  if (!usage) return;
+  const cost = asRecord(usage.cost);
   total.input += number(usage.input);
   total.output += number(usage.output);
   total.cacheRead += number(usage.cacheRead);
@@ -77,11 +85,11 @@ function addUsage(total: Usage, usage: Usage): void {
   total.cacheWrite1h = (total.cacheWrite1h ?? 0) + number(usage.cacheWrite1h);
   total.reasoning = (total.reasoning ?? 0) + number(usage.reasoning);
   total.totalTokens += number(usage.totalTokens);
-  total.cost.input += number(usage.cost?.input);
-  total.cost.output += number(usage.cost?.output);
-  total.cost.cacheRead += number(usage.cost?.cacheRead);
-  total.cost.cacheWrite += number(usage.cost?.cacheWrite);
-  total.cost.total += number(usage.cost?.total);
+  total.cost.input += number(cost?.input);
+  total.cost.output += number(cost?.output);
+  total.cost.cacheRead += number(cost?.cacheRead);
+  total.cost.cacheWrite += number(cost?.cacheWrite);
+  total.cost.total += number(cost?.total);
 }
 
 export function buildAgentArgs(input: BuiltAgentArgs): string[] {
@@ -176,15 +184,17 @@ function inheritedExtensionArgs(): string[] {
   return args;
 }
 
-function textOf(message: Message): string {
-  if (message.role !== "assistant" || !Array.isArray(message.content))
+function textOf(raw: unknown): string {
+  const message = asRecord(raw);
+  if (message?.role !== "assistant" || !Array.isArray(message.content))
     return "";
   return message.content
-    .flatMap((part) =>
-      part && part.type === "text" && typeof part.text === "string"
-        ? [part.text]
-        : [],
-    )
+    .flatMap((part) => {
+      const record = asRecord(part);
+      return record?.type === "text" && typeof record.text === "string"
+        ? [record.text]
+        : [];
+    })
     .join("\n");
 }
 
@@ -200,7 +210,7 @@ export async function runAgentProcess(
   let stderr = "";
   let stopReason: string | undefined;
   let errorMessage: string | undefined;
-  let timedOut = false;
+  const timeout = { fired: false };
   let lastAssistantText = "";
 
   if (request.signal?.aborted) {
@@ -261,7 +271,7 @@ export async function runAgentProcess(
     const timer =
       request.timeoutMs > 0
         ? setTimeout(() => {
-            timedOut = true;
+            timeout.fired = true;
             controller.abort();
           }, request.timeoutMs)
         : undefined;
@@ -301,22 +311,10 @@ export async function runAgentProcess(
       const processLine = (line: string): void => {
         if (!line.trim()) return;
         try {
-          const event = JSON.parse(line) as JsonAgentSessionEvent;
-          if (
-            !event ||
-            typeof event !== "object" ||
-            event.type !== "message_end"
-          )
-            return;
-          const message = event.message;
-          if (!message || typeof message !== "object") return;
-          if (
-            message.role !== "user" &&
-            message.role !== "assistant" &&
-            message.role !== "toolResult"
-          )
-            return;
-          if (message.role !== "assistant") return;
+          const event = asRecord(JSON.parse(line));
+          if (event?.type !== "message_end") return;
+          const message = asRecord(event.message);
+          if (message?.role !== "assistant") return;
           if (!Array.isArray(message.content)) return;
           turns++;
           provider =
@@ -330,10 +328,9 @@ export async function runAgentProcess(
             typeof message.errorMessage === "string"
               ? message.errorMessage
               : undefined;
-          if (message.usage && typeof message.usage === "object")
-            addUsage(usage, message.usage);
+          addUsage(usage, message.usage);
           for (const part of message.content) {
-            if (part && part.type === "toolCall") toolCalls++;
+            if (asRecord(part)?.type === "toolCall") toolCalls++;
           }
           const text = textOf(message);
           if (text) lastAssistantText = text;
@@ -422,11 +419,11 @@ export async function runAgentProcess(
         durationMs: Date.now() - started,
         error: `Failed to spawn subagent: ${outcome.spawnError.message}`,
         stderr: stderr || undefined,
-        timedOut,
+        timedOut: timeout.fired,
       };
     }
 
-    if (request.signal?.aborted || timedOut) {
+    if (request.signal?.aborted || timeout.fired) {
       return {
         status: "aborted",
         output,
@@ -436,9 +433,9 @@ export async function runAgentProcess(
         turns,
         toolCalls,
         durationMs: Date.now() - started,
-        error: timedOut ? "Subagent timed out." : "Subagent was aborted.",
+        error: timeout.fired ? "Subagent timed out." : "Subagent was aborted.",
         stderr: stderr || undefined,
-        timedOut,
+        timedOut: timeout.fired,
       };
     }
 

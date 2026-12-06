@@ -348,7 +348,7 @@ export function registerAgent(pi: ExtensionAPI): void {
         };
       }
 
-      if (resolved.worktreeRequested && resolved.request) {
+      if (resolved.worktreeRequested) {
         try {
           const worktree = createAgentWorktree(
             ctx.cwd,

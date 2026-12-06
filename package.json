@@ -12,6 +12,7 @@
   "scripts": {
     "fmt": "bun fmt",
     "fmt:check": "bun fmt --check",
+    "lint": "eslint .",
     "test": "bun test",
     "test:watch": "bun test --watch",
     "typecheck": "tsc --noEmit",

@@ -174,7 +174,7 @@ function isGitRoot(dir: string): boolean {
 
 export function findNearestProjectAgentsDir(cwd: string): string | undefined {
   let current = cwd;
-  while (true) {
+  for (;;) {
     const candidate = join(current, CONFIG_DIR_NAME, "agents");
     if (isDirectory(candidate)) return candidate;
     if (isGitRoot(current)) return undefined;

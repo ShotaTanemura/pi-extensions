@@ -39,9 +39,7 @@ const TodoWriteParams = Type.Object({
 });
 
 function reconstruct(ctx: ExtensionContext): Todo[] {
-  return reconstructTodos(
-    ctx.sessionManager.getBranch() as Parameters<typeof reconstructTodos>[0],
-  );
+  return reconstructTodos(ctx.sessionManager.getBranch());
 }
 
 type Theme = ExtensionContext["ui"]["theme"];
@@ -168,7 +166,7 @@ export function registerTodoWrite(pi: ExtensionAPI): void {
           details: {
             todos: [...todos],
             error: "Todo update was cancelled.",
-          } as TodoDetails,
+          } satisfies TodoDetails,
           isError: true,
         };
       }
