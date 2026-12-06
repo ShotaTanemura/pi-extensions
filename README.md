@@ -155,12 +155,32 @@ Not yet mapped:
 
 ```bash
 bun install
+prek install --allow-missing-config # one time, installs the commit hooks
 bun run check
 pi -e ./index.ts
 ```
 
-`bun test` runs the unit tests. `bun run typecheck` runs `tsc --noEmit`.
-`bun run build` targets Node and externalizes the Pi host packages.
+`bun run check` runs every gate in order: `typecheck`, `lint`, `fmt:check`,
+`test`, and `knip`. Each gate is also a script of its own.
+
+- `bun fmt` formats TypeScript, JSON, YAML, TOML, and Markdown, and sorts
+  imports and `package.json` keys. The output is tied to the bun version in
+  `packageManager`, so bump the pin and run `bun fmt` in the same commit.
+- `bun run lint` runs type-checked ESLint over `**/*.ts`.
+- `bun run typecheck` runs `tsc --noEmit` with `noUncheckedIndexedAccess` and
+  `exactOptionalPropertyTypes` enabled.
+- `bun run knip` reports unused files, dependencies, and exports.
+- `bun run build` targets Node and externalizes the Pi host packages.
+
+Hooks live in `prek.toml` and call the same scripts CI calls. `pre-commit`
+formats and lints the staged files, `pre-push` runs typecheck, tests, and knip,
+and `commit-msg` checks the subject with commitlint. Prek itself is not a
+dependency; install it from <https://prek.j178.dev/> with `uv tool install prek`,
+`mise use prek`, `brew install prek`, or the static release binary.
+
+CI (`.github/workflows/ci.yml`) runs the same gates on every pull request and on
+`main`, plus a build check and `actionlint` over the workflow file.
+
 Integration tests and TUI checks use the real `pi` binary, which runs on Node.
 
 ## Packaging
