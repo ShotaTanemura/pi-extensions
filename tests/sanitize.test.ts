@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { sanitizeInline, sanitizeMultiline, sliceCodePoints } from "../src/sanitize.ts";
+
+import {
+  sanitizeInline,
+  sanitizeMultiline,
+  sliceCodePoints,
+} from "../src/sanitize.ts";
 
 describe("sanitize", () => {
   test("strips terminal escapes, control characters, and bidi controls", () => {

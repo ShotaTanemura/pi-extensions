@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
 import { registerAgent } from "./src/agent-tool.ts";
 import { registerAskUserQuestion } from "./src/ask-user-question.ts";
 import { rewriteSkillAlias } from "./src/input-aliases.ts";

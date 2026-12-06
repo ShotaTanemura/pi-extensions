@@ -1,15 +1,17 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+
+import { sanitizeInline, sanitizeMultiline } from "./sanitize.ts";
+import { MAX_SKILL_BYTES, parseSkillContent } from "./skill-content.ts";
 import {
   formatSkillNames,
   resolveSkillEntry,
-  skillEntryFromCommand,
   type SkillEntry,
+  skillEntryFromCommand,
 } from "./skill-registry.ts";
-import { MAX_SKILL_BYTES, parseSkillContent } from "./skill-content.ts";
-import { sanitizeInline, sanitizeMultiline } from "./sanitize.ts";
 
 interface SkillDetails {
   name: string;
@@ -24,11 +26,15 @@ interface SkillDetails {
 const SkillParams = Type.Object({
   skill: Type.String({
     maxLength: 1000,
-    description: "Skill name to load, for example me-mode, grilling, or me-stack:me-mode.",
+    description:
+      "Skill name to load, for example me-mode, grilling, or me-stack:me-mode.",
   }),
 });
 
-function readBounded(path: string, maxBytes: number): { raw: string; truncated: boolean } {
+function readBounded(
+  path: string,
+  maxBytes: number,
+): { raw: string; truncated: boolean } {
   const fd = openSync(path, "r");
   try {
     const stat = fstatSync(fd);
@@ -73,7 +79,8 @@ export function registerSkillTool(pi: ExtensionAPI): void {
     label: "Skill",
     description:
       "Load a named skill's SKILL.md instructions. Use this when a workflow asks you to call the Skill tool for a skill such as me-mode, grilling, or me-stack:me-mode.",
-    promptSnippet: "Load a named skill's SKILL.md before following its instructions",
+    promptSnippet:
+      "Load a named skill's SKILL.md before following its instructions",
     promptGuidelines: [
       "Use Skill when a workflow tells you to load a skill by name, including namespaced names like me-stack:me-mode.",
       "After Skill loads a skill, read any relative files it names from the returned base directory.",
@@ -96,12 +103,23 @@ export function registerSkillTool(pi: ExtensionAPI): void {
         const candidates = resolution.candidates?.length
           ? `\nCandidates: ${resolution.candidates
               .slice(0, 10)
-              .map((entry) => `${sanitizeInline(entry.name, 200)} (${sanitizeInline(entry.baseDir, 500)})`)
+              .map(
+                (entry) =>
+                  `${sanitizeInline(entry.name, 200)} (${sanitizeInline(entry.baseDir, 500)})`,
+              )
               .join(", ")}`
           : "";
-        const available = entries.length > 0 ? `\nAvailable skills: ${sanitizeInline(formatSkillNames(entries), 4000)}` : "";
+        const available =
+          entries.length > 0
+            ? `\nAvailable skills: ${sanitizeInline(formatSkillNames(entries), 4000)}`
+            : "";
         return {
-          content: [{ type: "text", text: `${sanitizeInline(resolution.error ?? "Unknown skill.", 2000)}${candidates}${available}` }],
+          content: [
+            {
+              type: "text",
+              text: `${sanitizeInline(resolution.error ?? "Unknown skill.", 2000)}${candidates}${available}`,
+            },
+          ],
           details: undefined,
           isError: true,
         };
@@ -109,7 +127,11 @@ export function registerSkillTool(pi: ExtensionAPI): void {
 
       const entry = resolution.entry;
       if (signal?.aborted) {
-        return { content: [{ type: "text", text: "Skill loading was cancelled." }], details: undefined, isError: true };
+        return {
+          content: [{ type: "text", text: "Skill loading was cancelled." }],
+          details: undefined,
+          isError: true,
+        };
       }
       let bounded: { raw: string; truncated: boolean };
       try {
@@ -131,7 +153,9 @@ export function registerSkillTool(pi: ExtensionAPI): void {
       const content = parsedContent.body;
       const bytes = parsedContent.totalBytes;
       const truncated = parsedContent.truncated || bounded.truncated;
-      const description = parsedContent.description ? sanitizeInline(parsedContent.description, 2000) : undefined;
+      const description = parsedContent.description
+        ? sanitizeInline(parsedContent.description, 2000)
+        : undefined;
       const lines = content.split("\n").length;
 
       const details: SkillDetails = {
@@ -165,7 +189,8 @@ export function registerSkillTool(pi: ExtensionAPI): void {
 
     renderCall(args, theme) {
       return new Text(
-        theme.fg("toolTitle", theme.bold("Skill ")) + theme.fg("accent", sanitizeInline(args.skill, 200)),
+        theme.fg("toolTitle", theme.bold("Skill ")) +
+          theme.fg("accent", sanitizeInline(args.skill, 200)),
         0,
         0,
       );
@@ -175,14 +200,28 @@ export function registerSkillTool(pi: ExtensionAPI): void {
       const details = result.details as SkillDetails | undefined;
       if (!details) {
         const text = result.content[0];
-        return new Text(text?.type === "text" ? theme.fg("error", sanitizeMultiline(text.text, 4000)) : "", 0, 0);
+        return new Text(
+          text?.type === "text"
+            ? theme.fg("error", sanitizeMultiline(text.text, 4000))
+            : "",
+          0,
+          0,
+        );
       }
       if (expanded) {
         const text = result.content[0];
-        return new Text(text?.type === "text" ? sanitizeMultiline(text.text, 128 * 1024) : "", 0, 0);
+        return new Text(
+          text?.type === "text" ? sanitizeMultiline(text.text, 128 * 1024) : "",
+          0,
+          0,
+        );
       }
-      const suffix = details.description ? theme.fg("muted", ` · ${sanitizeInline(details.description, 2000)}`) : "";
-      const truncated = details.truncated ? theme.fg("warning", " · truncated") : "";
+      const suffix = details.description
+        ? theme.fg("muted", ` · ${sanitizeInline(details.description, 2000)}`)
+        : "";
+      const truncated = details.truncated
+        ? theme.fg("warning", " · truncated")
+        : "";
       return new Text(
         theme.fg("success", "✓ Loaded ") +
           theme.fg("accent", sanitizeInline(details.name, 200)) +

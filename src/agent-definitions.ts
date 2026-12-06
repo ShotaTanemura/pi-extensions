@@ -1,7 +1,13 @@
-import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
+
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { CONFIG_DIR_NAME, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
+import {
+  CONFIG_DIR_NAME,
+  getAgentDir,
+  parseFrontmatter,
+} from "@earendil-works/pi-coding-agent";
+
 import { sanitizeInline } from "./sanitize.ts";
 
 export type AgentSource = "builtin" | "user" | "project";
@@ -68,11 +74,18 @@ const BUILTIN_AGENTS: AgentDefinition[] = [
 ];
 
 export function normalizeAgentName(name: string): string {
-  return name.trim().replace(/^me-stack[:/]/, "").replace(/[\s_]+/g, "-");
+  return name
+    .trim()
+    .replace(/^me-stack[:/]/, "")
+    .replace(/[\s_]+/g, "-");
 }
 
 function parseToolList(value: unknown): string[] | undefined {
-  const raw = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(",")
+      : [];
   const tools = raw
     .filter((tool): tool is string => typeof tool === "string")
     .map((tool) => tool.trim())
@@ -80,7 +93,10 @@ function parseToolList(value: unknown): string[] | undefined {
   return tools.length > 0 ? tools : undefined;
 }
 
-export function loadAgentsFromDir(dir: string, source: "user" | "project"): AgentDefinition[] {
+export function loadAgentsFromDir(
+  dir: string,
+  source: "user" | "project",
+): AgentDefinition[] {
   const agents: AgentDefinition[] = [];
   let entries;
   let realDir: string;
@@ -115,7 +131,11 @@ export function loadAgentsFromDir(dir: string, source: "user" | "project"): Agen
     } catch {
       continue;
     }
-    if (typeof frontmatter.name !== "string" || typeof frontmatter.description !== "string") continue;
+    if (
+      typeof frontmatter.name !== "string" ||
+      typeof frontmatter.description !== "string"
+    )
+      continue;
     const name = normalizeAgentName(sanitizeInline(frontmatter.name, 100));
     const description = sanitizeInline(frontmatter.description, 500);
     if (!name || !description) continue;
@@ -123,7 +143,8 @@ export function loadAgentsFromDir(dir: string, source: "user" | "project"): Agen
       name,
       description,
       tools: parseToolList(frontmatter.tools),
-      model: typeof frontmatter.model === "string" ? frontmatter.model : undefined,
+      model:
+        typeof frontmatter.model === "string" ? frontmatter.model : undefined,
       systemPrompt: body.trim(),
       source,
       filePath,
@@ -142,7 +163,10 @@ function isDirectory(path: string): boolean {
 
 function isGitRoot(dir: string): boolean {
   try {
-    return statSync(join(dir, ".git")).isDirectory() || statSync(join(dir, ".git")).isFile();
+    return (
+      statSync(join(dir, ".git")).isDirectory() ||
+      statSync(join(dir, ".git")).isFile()
+    );
   } catch {
     return false;
   }
@@ -178,14 +202,23 @@ export function mergeAgentDefinitions(
   return [...merged.values()];
 }
 
-export function discoverAgents(cwd: string, projectTrusted: boolean): AgentDefinition[] {
+export function discoverAgents(
+  cwd: string,
+  projectTrusted: boolean,
+): AgentDefinition[] {
   const userAgents = loadAgentsFromDir(join(getAgentDir(), "agents"), "user");
   const projectDir = findNearestProjectAgentsDir(cwd);
-  const projectAgents = projectTrusted && projectDir ? loadAgentsFromDir(projectDir, "project") : [];
+  const projectAgents =
+    projectTrusted && projectDir
+      ? loadAgentsFromDir(projectDir, "project")
+      : [];
   return mergeAgentDefinitions(BUILTIN_AGENTS, userAgents, projectAgents);
 }
 
-export function resolveAgent(agents: AgentDefinition[], name: string): AgentDefinition | undefined {
+export function resolveAgent(
+  agents: AgentDefinition[],
+  name: string,
+): AgentDefinition | undefined {
   const normalized = normalizeAgentName(name).toLowerCase();
   return agents.find((agent) => agent.name.toLowerCase() === normalized);
 }

@@ -60,11 +60,11 @@ shuts them down when the process exits.
 
 Role words map to roles, not to Claude model IDs:
 
-| Word | Role |
-|---|---|
-| `opus` | judgment |
-| `sonnet` | worker |
-| `haiku` | explorer |
+| Word     | Role     |
+| -------- | -------- |
+| `opus`   | judgment |
+| `sonnet` | worker   |
+| `haiku`  | explorer |
 
 Every role defaults to the active Pi model. Optional user-scope overrides live
 in `~/.pi/agent/claude-compat.json`:

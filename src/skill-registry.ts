@@ -38,20 +38,29 @@ export function parseSkillQuery(input: string): SkillQuery {
 
 export function validateSkillQuery(query: SkillQuery): string | undefined {
   if (!query.name) return "Skill name is empty.";
-  if (INVALID_NAME.test(query.name)) return "Skill names may not contain path separators or '..'.";
+  if (INVALID_NAME.test(query.name))
+    return "Skill names may not contain path separators or '..'.";
   if (query.namespace && INVALID_NAME.test(query.namespace)) {
     return "Skill namespaces may not contain path separators or '..'.";
   }
   return undefined;
 }
 
-export function resolveSkillEntry(entries: SkillEntry[], input: string): SkillResolution {
+export function resolveSkillEntry(
+  entries: SkillEntry[],
+  input: string,
+): SkillResolution {
   const query = parseSkillQuery(input);
   const invalid = validateSkillQuery(query);
   if (invalid) return { error: invalid };
 
   const exact = entries.filter((entry) => entry.name === query.name);
-  const matches = exact.length > 0 ? exact : entries.filter((entry) => entry.name.toLowerCase() === query.name.toLowerCase());
+  const matches =
+    exact.length > 0
+      ? exact
+      : entries.filter(
+          (entry) => entry.name.toLowerCase() === query.name.toLowerCase(),
+        );
 
   if (matches.length === 0) {
     return { error: `Unknown skill: ${query.raw || query.name}.` };
@@ -69,7 +78,8 @@ export function resolveSkillEntry(entries: SkillEntry[], input: string): SkillRe
       return source.includes(namespace) || base.includes(namespace);
     });
     if (preferred.length === 1) return { entry: preferred[0] };
-    if (preferred.length > 1) return { error: `Ambiguous skill: ${query.raw}.`, candidates: preferred };
+    if (preferred.length > 1)
+      return { error: `Ambiguous skill: ${query.raw}.`, candidates: preferred };
   }
 
   return { error: `Ambiguous skill: ${query.raw}.`, candidates: matches };
@@ -103,8 +113,9 @@ function skillFilePath(path: string): string {
 }
 
 export function formatSkillNames(entries: SkillEntry[], limit = 80): string {
-  const names = [...new Set(entries.map((entry) => entry.name))].sort((a, b) => a.localeCompare(b));
+  const names = [...new Set(entries.map((entry) => entry.name))].sort((a, b) =>
+    a.localeCompare(b),
+  );
   if (names.length <= limit) return names.join(", ");
   return `${names.slice(0, limit).join(", ")}, ... ${names.length - limit} more`;
 }
-

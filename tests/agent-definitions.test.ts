@@ -1,14 +1,15 @@
+import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "bun:test";
+
 import {
+  type AgentDefinition,
   findNearestProjectAgentsDir,
   loadAgentsFromDir,
   mergeAgentDefinitions,
   normalizeAgentName,
   resolveAgent,
-  type AgentDefinition,
 } from "../src/agent-definitions.ts";
 
 function builtin(name: string): AgentDefinition {
@@ -25,18 +26,40 @@ describe("agent definitions", () => {
   });
 
   test("builtins win over user and project definitions", () => {
-    const user = { ...builtin("Explore"), source: "user" as const, description: "user" };
-    const project = { ...builtin("Explore"), source: "project" as const, description: "project" };
-    const merged = mergeAgentDefinitions([builtin("Explore")], [user], [project]);
+    const user = {
+      ...builtin("Explore"),
+      source: "user" as const,
+      description: "user",
+    };
+    const project = {
+      ...builtin("Explore"),
+      source: "project" as const,
+      description: "project",
+    };
+    const merged = mergeAgentDefinitions(
+      [builtin("Explore")],
+      [user],
+      [project],
+    );
     expect(merged).toHaveLength(1);
     expect(merged[0].source).toBe("builtin");
   });
 
   test("user definitions fill gaps and project definitions cannot shadow them", () => {
     const user = { ...builtin("custom"), source: "user" as const };
-    const project = { ...builtin("custom"), source: "project" as const, description: "project" };
-    const merged = mergeAgentDefinitions([builtin("Explore")], [user], [project]);
-    expect(merged.find((agent) => agent.name === "custom")?.source).toBe("user");
+    const project = {
+      ...builtin("custom"),
+      source: "project" as const,
+      description: "project",
+    };
+    const merged = mergeAgentDefinitions(
+      [builtin("Explore")],
+      [user],
+      [project],
+    );
+    expect(merged.find((agent) => agent.name === "custom")?.source).toBe(
+      "user",
+    );
   });
 
   test("resolves namespaced agent names", () => {

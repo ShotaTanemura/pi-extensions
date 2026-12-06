@@ -1,16 +1,22 @@
 import { describe, expect, test } from "bun:test";
+
 import { MAX_SKILL_BYTES, parseSkillContent } from "../src/skill-content.ts";
 
 describe("skill content", () => {
   test("parses frontmatter and body", () => {
-    const parsed = parseSkillContent("---\ndescription: A skill\n---\n# Body\ntext\n");
+    const parsed = parseSkillContent(
+      "---\ndescription: A skill\n---\n# Body\ntext\n",
+    );
     expect(parsed.description).toBe("A skill");
     expect(parsed.body).toContain("# Body");
     expect(parsed.truncated).toBe(false);
   });
 
   test("does not throw on malformed frontmatter", () => {
-    const parsed = parseSkillContent("---\ndescription: [unclosed\n---\nbody text\n", "fallback");
+    const parsed = parseSkillContent(
+      "---\ndescription: [unclosed\n---\nbody text\n",
+      "fallback",
+    );
     expect(parsed.description).toBe("fallback");
     expect(parsed.body).toContain("body text");
   });

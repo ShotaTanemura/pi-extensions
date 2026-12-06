@@ -1,33 +1,66 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Usage } from "@earendil-works/pi-ai";
 import { StringEnum } from "@earendil-works/pi-ai";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { agentNames, contextForAgents, resolveAgent, type AgentDefinition } from "./agent-definitions.ts";
-import { runAgentProcess, type AgentRunRequest, type AgentRunResult } from "./agent-runner.ts";
+
+import {
+  type AgentDefinition,
+  agentNames,
+  contextForAgents,
+  resolveAgent,
+} from "./agent-definitions.ts";
+import {
+  type AgentRunRequest,
+  type AgentRunResult,
+  runAgentProcess,
+} from "./agent-runner.ts";
 import { AgentScheduler, type AgentTask } from "./agent-scheduler.ts";
 import { backgroundLimits, modelSpec, resolveModel } from "./model-roles.ts";
 import { sanitizeInline, sanitizeMultiline } from "./sanitize.ts";
-import { createAgentWorktree, removeAgentWorktree, worktreeCwd, type WorktreeInfo } from "./worktree.ts";
+import {
+  createAgentWorktree,
+  removeAgentWorktree,
+  worktreeCwd,
+  type WorktreeInfo,
+} from "./worktree.ts";
 
 const AgentParams = Type.Object({
-  description: Type.String({ maxLength: 500, description: "Short description of the delegated task" }),
-  prompt: Type.String({ maxLength: 100_000, description: "Full task for the subagent" }),
+  description: Type.String({
+    maxLength: 500,
+    description: "Short description of the delegated task",
+  }),
+  prompt: Type.String({
+    maxLength: 100_000,
+    description: "Full task for the subagent",
+  }),
   subagent_type: Type.Optional(
-    Type.String({ maxLength: 200, description: "Agent name, for example Explore or general-purpose. Defaults to general-purpose." }),
+    Type.String({
+      maxLength: 200,
+      description:
+        "Agent name, for example Explore or general-purpose. Defaults to general-purpose.",
+    }),
   ),
   model: Type.Optional(
     Type.String({
       maxLength: 200,
-      description: "Model ID or role alias (opus, sonnet, haiku). Defaults to the agent's role or the active model.",
+      description:
+        "Model ID or role alias (opus, sonnet, haiku). Defaults to the agent's role or the active model.",
     }),
   ),
   run_in_background: Type.Optional(
-    Type.Boolean({ description: "Start the agent and return immediately, notifying when it finishes" }),
+    Type.Boolean({
+      description:
+        "Start the agent and return immediately, notifying when it finishes",
+    }),
   ),
   isolation: Type.Optional(
     StringEnum(["worktree"] as const, {
-      description: "Run in an isolated git worktree. Changes are left there for you to integrate.",
+      description:
+        "Run in an isolated git worktree. Changes are left there for you to integrate.",
     }),
   ),
 });
@@ -56,7 +89,10 @@ interface ResolvedRequest {
   worktreeRequested?: boolean;
 }
 
-export function childToolList(agent: AgentDefinition, activeTools: string[]): string[] | undefined {
+export function childToolList(
+  agent: AgentDefinition,
+  activeTools: string[],
+): string[] | undefined {
   const excluded = new Set(["AskUserQuestion", "TodoWrite", "Agent"]);
   const parentTools = activeTools.filter((tool) => !excluded.has(tool));
   return agent.tools ?? parentTools;
@@ -143,7 +179,9 @@ function resolveRequest(
       model: modelSpec(resolved.model),
       thinkingLevel: ctx.thinkingLevel,
       tools,
-      noMcp: Boolean(agent.tools) && !agent.tools?.some((tool) => tool.startsWith("mcp__")),
+      noMcp:
+        Boolean(agent.tools) &&
+        !agent.tools?.some((tool) => tool.startsWith("mcp__")),
       cwd: ctx.cwd,
       approve: ctx.isProjectTrusted(),
     },
@@ -205,7 +243,12 @@ export function registerAgent(pi: ExtensionAPI): void {
       removeAgentWorktree(task.request.worktree);
     }
     if (shuttingDown) return;
-    if (task.sessionId && currentSessionId && task.sessionId !== currentSessionId) return;
+    if (
+      task.sessionId &&
+      currentSessionId &&
+      task.sessionId !== currentSessionId
+    )
+      return;
     const result = task.result;
     if (!result) return;
     try {
@@ -253,7 +296,8 @@ export function registerAgent(pi: ExtensionAPI): void {
     label: "Agent",
     description:
       "Delegate a task to a subagent that runs in the current working directory, or in an isolated git worktree when isolation is worktree. Use Explore for read-only fact finding, general-purpose for normal work, and me-stack:me-agent for me-stack work. Background agents notify you when they finish.",
-    promptSnippet: "Delegate a task to a subagent, optionally in the background or an isolated worktree",
+    promptSnippet:
+      "Delegate a task to a subagent, optionally in the background or an isolated worktree",
     promptGuidelines: [
       "Use Agent with subagent_type Explore for read-only fact finding, and subagent_type general-purpose for implementation work.",
       "Use run_in_background: true when the main thread can continue before the agent finishes.",
@@ -267,7 +311,12 @@ export function registerAgent(pi: ExtensionAPI): void {
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       if (signal?.aborted) {
         return {
-          content: [{ type: "text", text: "Agent delegation was cancelled before starting." }],
+          content: [
+            {
+              type: "text",
+              text: "Agent delegation was cancelled before starting.",
+            },
+          ],
           details: {
             agent: params.subagent_type ?? "general-purpose",
             mode: params.run_in_background ? "background" : "foreground",
@@ -286,7 +335,8 @@ export function registerAgent(pi: ExtensionAPI): void {
         return {
           content: [{ type: "text", text: sanitizeInline(error, 4000) }],
           details: {
-            agent: resolved.agent?.name ?? params.subagent_type ?? "general-purpose",
+            agent:
+              resolved.agent?.name ?? params.subagent_type ?? "general-purpose",
             mode: params.run_in_background ? "background" : "foreground",
             status: "failed",
             turns: 0,
@@ -300,7 +350,10 @@ export function registerAgent(pi: ExtensionAPI): void {
 
       if (resolved.worktreeRequested && resolved.request) {
         try {
-          const worktree = createAgentWorktree(ctx.cwd, `${resolved.agent.name}-${Date.now()}`);
+          const worktree = createAgentWorktree(
+            ctx.cwd,
+            `${resolved.agent.name}-${Date.now()}`,
+          );
           resolved.request.cwd = worktreeCwd(worktree, ctx.cwd);
           resolved.request.worktree = worktree;
         } catch (error) {
@@ -322,9 +375,13 @@ export function registerAgent(pi: ExtensionAPI): void {
       }
 
       if (params.run_in_background) {
-        const task = scheduler.enqueue(resolved.request, ctx.sessionManager.getSessionId());
+        const task = scheduler.enqueue(
+          resolved.request,
+          ctx.sessionManager.getSessionId(),
+        );
         if ("error" in task) {
-          if (resolved.request.worktree) removeAgentWorktree(resolved.request.worktree);
+          if (resolved.request.worktree)
+            removeAgentWorktree(resolved.request.worktree);
           return {
             content: [{ type: "text", text: task.error }],
             details: {
@@ -374,9 +431,24 @@ export function registerAgent(pi: ExtensionAPI): void {
       });
       return {
         content: [
-          { type: "text", text: resultText(resolved.agent.name, result, resolved.note, resolved.request.worktree) },
+          {
+            type: "text",
+            text: resultText(
+              resolved.agent.name,
+              result,
+              resolved.note,
+              resolved.request.worktree,
+            ),
+          },
         ],
-        details: detailsFor(resolved.agent.name, "foreground", result, resolved.note, undefined, resolved.request.worktree),
+        details: detailsFor(
+          resolved.agent.name,
+          "foreground",
+          result,
+          resolved.note,
+          undefined,
+          resolved.request.worktree,
+        ),
         usage: result.usage,
         isError: result.status === "completed" ? undefined : true,
       };
@@ -385,7 +457,9 @@ export function registerAgent(pi: ExtensionAPI): void {
     renderCall(args, theme) {
       const mode = args.run_in_background ? "background" : "foreground";
       const description = sanitizeInline(args.description, 120);
-      const agentName = args.subagent_type ? sanitizeInline(args.subagent_type, 80) : "general-purpose";
+      const agentName = args.subagent_type
+        ? sanitizeInline(args.subagent_type, 80)
+        : "general-purpose";
       return new Text(
         theme.fg("toolTitle", theme.bold("Agent ")) +
           theme.fg("accent", agentName) +
@@ -400,7 +474,11 @@ export function registerAgent(pi: ExtensionAPI): void {
       const details = result.details as AgentDetails | undefined;
       if (!details) {
         const text = result.content[0];
-        return new Text(text?.type === "text" ? sanitizeMultiline(text.text, 4000) : "", 0, 0);
+        return new Text(
+          text?.type === "text" ? sanitizeMultiline(text.text, 4000) : "",
+          0,
+          0,
+        );
       }
       const icon =
         details.status === "completed"
@@ -418,15 +496,21 @@ export function registerAgent(pi: ExtensionAPI): void {
         .filter((part): part is string => Boolean(part))
         .join(" · ");
       let text = `${icon} ${theme.fg("accent", sanitizeInline(details.agent, 80))} ${theme.fg("muted", details.status)}${meta ? theme.fg("dim", ` · ${meta}`) : ""}`;
-      if (details.note) text += `\n${theme.fg("warning", sanitizeInline(details.note, 500))}`;
+      if (details.note)
+        text += `\n${theme.fg("warning", sanitizeInline(details.note, 500))}`;
       if (details.worktreePath) {
         text += `\n${theme.fg("muted", `Worktree: ${sanitizeInline(details.worktreePath, 500)} (${sanitizeInline(details.worktreeBranch ?? "", 200)})`)}`;
       }
-      if (details.error) text += `\n${theme.fg("error", sanitizeInline(details.error, 2000))}`;
+      if (details.error)
+        text += `\n${theme.fg("error", sanitizeInline(details.error, 2000))}`;
       if (expanded) {
         const content = result.content[0];
-        if (content?.type === "text") text += `\n\n${sanitizeMultiline(content.text, 50_000)}`;
-      } else if (details.mode === "background" && details.status === "running") {
+        if (content?.type === "text")
+          text += `\n\n${sanitizeMultiline(content.text, 50_000)}`;
+      } else if (
+        details.mode === "background" &&
+        details.status === "running"
+      ) {
         text += `\n${theme.fg("muted", `Use /agents to list or cancel ${details.taskId ?? "background agents"}.`)}`;
       }
       return new Text(text, 0, 0);
@@ -436,22 +520,33 @@ export function registerAgent(pi: ExtensionAPI): void {
   pi.registerCommand("agents", {
     description: "List or cancel background subagents",
     handler: async (_args, ctx) => {
-      const tasks = scheduler.list().filter((task) => task.status === "queued" || task.status === "running");
+      const tasks = scheduler
+        .list()
+        .filter(
+          (task) => task.status === "queued" || task.status === "running",
+        );
       if (tasks.length === 0) {
         ctx.ui.notify("No background agents are running.", "info");
         return;
       }
       const now = Date.now();
       const lines = tasks.map((task) => {
-        const elapsed = formatDuration(now - (task.startedAt ?? task.createdAt));
-        const worktree = task.request.worktree ? ` · ${task.request.worktree.path}` : "";
+        const elapsed = formatDuration(
+          now - (task.startedAt ?? task.createdAt),
+        );
+        const worktree = task.request.worktree
+          ? ` · ${task.request.worktree.path}`
+          : "";
         return `${task.id} · ${task.request.agent.name} · ${task.status} · ${elapsed}${worktree}`;
       });
       if (ctx.mode !== "tui") {
         ctx.ui.notify(lines.join("\n"), "info");
         return;
       }
-      const choice = await ctx.ui.select("Background agents", [...lines, "Kill all"]);
+      const choice = await ctx.ui.select("Background agents", [
+        ...lines,
+        "Kill all",
+      ]);
       if (!choice) return;
       if (choice === "Kill all") scheduler.killAll();
       else {

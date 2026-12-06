@@ -14,8 +14,14 @@ export interface WorktreeInfo {
 function gitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) {
-    if (key === "GIT_DIR" || key === "GIT_WORK_TREE" || key === "GIT_INDEX_FILE") delete env[key];
-    if (key === "GIT_OBJECT_DIRECTORY" || key === "GIT_COMMON_DIR") delete env[key];
+    if (
+      key === "GIT_DIR" ||
+      key === "GIT_WORK_TREE" ||
+      key === "GIT_INDEX_FILE"
+    )
+      delete env[key];
+    if (key === "GIT_OBJECT_DIRECTORY" || key === "GIT_COMMON_DIR")
+      delete env[key];
     if (key.startsWith("GIT_CONFIG")) delete env[key];
   }
   return env;
@@ -33,7 +39,10 @@ function git(args: string[], cwd: string): string {
 function filterOverrides(repoRoot: string): string[] {
   let configured: string;
   try {
-    configured = git(["config", "--list", "--name-only", "--includes"], repoRoot);
+    configured = git(
+      ["config", "--list", "--name-only", "--includes"],
+      repoRoot,
+    );
   } catch {
     return [];
   }
@@ -112,14 +121,25 @@ export function createAgentWorktree(cwd: string, label: string): WorktreeInfo {
 
 export function worktreeCwd(info: WorktreeInfo, originalCwd: string): string {
   const relative = path.relative(info.repoRoot, originalCwd);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return info.path;
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
+    return info.path;
   const candidate = path.join(info.path, relative);
   return fs.existsSync(candidate) ? candidate : info.path;
 }
 
 export function removeAgentWorktree(info: WorktreeInfo): void {
   try {
-    git([...SAFE_GIT_OPTIONS, "worktree", "remove", "--force", "--force", info.path], info.repoRoot);
+    git(
+      [
+        ...SAFE_GIT_OPTIONS,
+        "worktree",
+        "remove",
+        "--force",
+        "--force",
+        info.path,
+      ],
+      info.repoRoot,
+    );
   } catch {
     // Fall through to prune below.
   }
