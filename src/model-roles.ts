@@ -1,0 +1,134 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Model } from "@earendil-works/pi-ai";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+
+export type ModelRole = "judgment" | "worker" | "explorer";
+
+export interface BackgroundConfig {
+  maxConcurrent?: number;
+  maxTotal?: number;
+  timeoutMs?: number;
+}
+
+export interface CompatConfig {
+  models?: Partial<Record<ModelRole, string>>;
+  background?: BackgroundConfig;
+}
+
+export interface ResolvedModel {
+  model?: Model<never>;
+  role?: ModelRole;
+  note?: string;
+  error?: string;
+}
+
+const ROLE_ALIASES: Record<string, ModelRole> = {
+  opus: "judgment",
+  sonnet: "worker",
+  haiku: "explorer",
+};
+
+const ROLE_NAMES = new Set<ModelRole>(["judgment", "worker", "explorer"]);
+const MAX_CONFIG_BYTES = 64 * 1024;
+
+export function configPath(): string {
+  return join(getAgentDir(), "claude-compat.json");
+}
+
+export function loadCompatConfig(): CompatConfig {
+  try {
+    const raw = readFileSync(configPath(), "utf8").slice(0, MAX_CONFIG_BYTES);
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const value = parsed as CompatConfig;
+    const config: CompatConfig = {};
+    if (value.models && typeof value.models === "object") {
+      const models: Partial<Record<ModelRole, string>> = {};
+      for (const role of ROLE_NAMES) {
+        const model = (value.models as Record<string, unknown>)[role];
+        if (typeof model === "string" && model.trim().length > 0) models[role] = model.trim();
+      }
+      if (Object.keys(models).length > 0) config.models = models;
+    }
+    if (value.background && typeof value.background === "object") {
+      const background: BackgroundConfig = {};
+      for (const key of ["maxConcurrent", "maxTotal", "timeoutMs"] as const) {
+        const number = (value.background as Record<string, unknown>)[key];
+        if (typeof number === "number" && Number.isFinite(number) && number > 0) {
+          background[key] = Math.floor(number);
+        }
+      }
+      if (Object.keys(background).length > 0) config.background = background;
+    }
+    return config;
+  } catch {
+    return {};
+  }
+}
+
+export function backgroundLimits(config: CompatConfig = loadCompatConfig()): Required<BackgroundConfig> {
+  return {
+    maxConcurrent: Math.min(config.background?.maxConcurrent ?? 2, 8),
+    maxTotal: Math.min(config.background?.maxTotal ?? 16, 64),
+    timeoutMs: Math.min(config.background?.timeoutMs ?? 10 * 60 * 1000, 60 * 60 * 1000),
+  };
+}
+
+export function roleForAlias(value: string): ModelRole | undefined {
+  const normalized = value.trim().toLowerCase();
+  if (ROLE_NAMES.has(normalized as ModelRole)) return normalized as ModelRole;
+  return ROLE_ALIASES[normalized];
+}
+
+export function findModel(ctx: ExtensionContext, spec: string): Model<never> | undefined {
+  const available = ctx.modelRegistry.getAvailable() as Model<never>[];
+  const trimmed = spec.trim();
+  if (!trimmed) return undefined;
+  const slash = trimmed.indexOf("/");
+  const provider = slash > 0 ? trimmed.slice(0, slash) : undefined;
+  const id = slash > 0 ? trimmed.slice(slash + 1) : trimmed;
+  const matches = available.filter(
+    (model) => (provider === undefined || model.provider === provider) && model.id.toLowerCase() === id.toLowerCase(),
+  );
+  if (matches.length === 0) return undefined;
+  if (matches.length === 1) return matches[0];
+  const parentProvider = ctx.model?.provider;
+  return matches.find((model) => model.provider === parentProvider) ?? matches[0];
+}
+
+export function resolveModel(
+  ctx: ExtensionContext,
+  requested?: string,
+  config: CompatConfig = loadCompatConfig(),
+): ResolvedModel {
+  const parent = ctx.model as Model<never> | undefined;
+  if (!requested || requested.trim().length === 0) {
+    return parent ? { model: parent } : { error: "No active model is available." };
+  }
+
+  const role = roleForAlias(requested);
+  if (!role) {
+    const model = findModel(ctx, requested);
+    return model
+      ? { model }
+      : { error: `Unknown model: ${requested}. Use a real provider/model ID or a role alias (opus, sonnet, haiku).` };
+  }
+
+  const configured = config.models?.[role];
+  if (configured) {
+    const model = findModel(ctx, configured);
+    if (model) return { model, role };
+    return parent
+      ? { model: parent, role, note: `${role} model ${configured} is unavailable; using ${parent.provider}/${parent.id}.` }
+      : { error: `The ${role} model ${configured} is unavailable and no active model can be used instead.` };
+  }
+
+  if (!parent) return { error: `No model is available for the ${role} role.` };
+  return { model: parent, role };
+}
+
+export function modelSpec(model: Model<never> | undefined): string | undefined {
+  return model ? `${model.provider}/${model.id}` : undefined;
+}
