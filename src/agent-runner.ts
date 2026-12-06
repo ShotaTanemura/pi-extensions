@@ -2,10 +2,11 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Message, Usage } from "@earendil-works/pi-ai";
+
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { Usage } from "@earendil-works/pi-ai";
 import { truncateHead } from "@earendil-works/pi-coding-agent";
+
 import type { AgentDefinition } from "./agent-definitions.ts";
 import type { WorktreeInfo } from "./worktree.ts";
 
@@ -17,38 +18,38 @@ const MAX_LINE_BYTES = 4 * 1024 * 1024;
 export interface AgentRunRequest {
   agent: AgentDefinition;
   prompt: string;
-  model?: string;
-  thinkingLevel?: ThinkingLevel;
-  tools?: string[];
-  noMcp?: boolean;
+  model?: string | undefined;
+  thinkingLevel?: ThinkingLevel | undefined;
+  tools?: string[] | undefined;
+  noMcp?: boolean | undefined;
   cwd: string;
-  worktree?: WorktreeInfo;
+  worktree?: WorktreeInfo | undefined;
   approve: boolean;
   timeoutMs: number;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 export interface AgentRunResult {
   status: "completed" | "failed" | "aborted";
   output: string;
   usage: Usage;
-  provider?: string;
-  model?: string;
+  provider?: string | undefined;
+  model?: string | undefined;
   turns: number;
   toolCalls: number;
   durationMs: number;
-  error?: string;
-  stderr?: string;
-  exitCode?: number | null;
-  timedOut?: boolean;
+  error?: string | undefined;
+  stderr?: string | undefined;
+  exitCode?: number | null | undefined;
+  timedOut?: boolean | undefined;
 }
 
 export interface BuiltAgentArgs {
-  model?: string;
-  thinkingLevel?: string;
-  tools?: string[];
-  noMcp?: boolean;
-  promptPath?: string;
+  model?: string | undefined;
+  thinkingLevel?: string | undefined;
+  tools?: string[] | undefined;
+  noMcp?: boolean | undefined;
+  promptPath?: string | undefined;
   approve: boolean;
 }
 
@@ -67,7 +68,16 @@ function number(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-function addUsage(total: Usage, usage: Usage): void {
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function addUsage(total: Usage, raw: unknown): void {
+  const usage = asRecord(raw);
+  if (!usage) return;
+  const cost = asRecord(usage.cost);
   total.input += number(usage.input);
   total.output += number(usage.output);
   total.cacheRead += number(usage.cacheRead);
@@ -75,18 +85,19 @@ function addUsage(total: Usage, usage: Usage): void {
   total.cacheWrite1h = (total.cacheWrite1h ?? 0) + number(usage.cacheWrite1h);
   total.reasoning = (total.reasoning ?? 0) + number(usage.reasoning);
   total.totalTokens += number(usage.totalTokens);
-  total.cost.input += number(usage.cost?.input);
-  total.cost.output += number(usage.cost?.output);
-  total.cost.cacheRead += number(usage.cost?.cacheRead);
-  total.cost.cacheWrite += number(usage.cost?.cacheWrite);
-  total.cost.total += number(usage.cost?.total);
+  total.cost.input += number(cost?.input);
+  total.cost.output += number(cost?.output);
+  total.cost.cacheRead += number(cost?.cacheRead);
+  total.cost.cacheWrite += number(cost?.cacheWrite);
+  total.cost.total += number(cost?.total);
 }
 
 export function buildAgentArgs(input: BuiltAgentArgs): string[] {
   const args = ["--mode", "json", "-p", "--no-session"];
   if (input.model) args.push("--model", input.model);
   if (input.thinkingLevel) args.push("--thinking", input.thinkingLevel);
-  if (input.tools && input.tools.length > 0) args.push("--tools", input.tools.join(","));
+  if (input.tools && input.tools.length > 0)
+    args.push("--tools", input.tools.join(","));
   else if (input.tools && input.tools.length === 0) args.push("--no-tools");
   if (input.noMcp) args.push("--no-mcp");
   args.push("--exclude-tools", "AskUserQuestion,TodoWrite,Agent");
@@ -99,25 +110,37 @@ function getPiInvocation(args: string[]): { command: string; args: string[] } {
   const currentScript = process.argv[1];
   const isBunVirtualScript =
     currentScript !== undefined &&
-    (currentScript.startsWith("/$bunfs/root/") || /^[A-Za-z]:[\\/]~BUN[\\/]root[\\/]/.test(currentScript));
+    (currentScript.startsWith("/$bunfs/root/") ||
+      /^[A-Za-z]:[\\/]~BUN[\\/]root[\\/]/.test(currentScript));
   const looksLikePiCli =
     currentScript !== undefined &&
     (currentScript.includes("pi-coding-agent") ||
       currentScript.includes("pi-monorepo") ||
       currentScript.endsWith("/dist/cli.js") ||
       currentScript.endsWith("/dist/bundle/cli.js"));
-  if (currentScript && !isBunVirtualScript && looksLikePiCli && fs.existsSync(currentScript)) {
+  if (
+    currentScript &&
+    !isBunVirtualScript &&
+    looksLikePiCli &&
+    fs.existsSync(currentScript)
+  ) {
     return { command: process.execPath, args: [currentScript, ...args] };
   }
   return { command: "pi", args };
 }
 
-async function writePromptToTempFile(agentName: string, prompt: string): Promise<{ dir: string; filePath: string }> {
+async function writePromptToTempFile(
+  agentName: string,
+  prompt: string,
+): Promise<{ dir: string; filePath: string }> {
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "pi-agent-"));
   const safeName = agentName.replace(/[^\w.-]+/g, "_");
   const filePath = path.join(dir, `prompt-${safeName}.md`);
   try {
-    await fs.promises.writeFile(filePath, prompt, { encoding: "utf8", mode: 0o600 });
+    await fs.promises.writeFile(filePath, prompt, {
+      encoding: "utf8",
+      mode: 0o600,
+    });
     return { dir, filePath };
   } catch (error) {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -133,7 +156,11 @@ function childEnvironment(): NodeJS.ProcessEnv {
 }
 
 function absoluteExtensionPath(value: string): string {
-  if (value.startsWith("builtin:") || /^[a-z]+:/i.test(value) && !/^[a-z]:[\\/]/i.test(value)) return value;
+  if (
+    value.startsWith("builtin:") ||
+    (/^[a-z]+:/i.test(value) && !/^[a-z]:[\\/]/i.test(value))
+  )
+    return value;
   return path.resolve(process.cwd(), value);
 }
 
@@ -141,8 +168,11 @@ function inheritedExtensionArgs(): string[] {
   const args: string[] = [];
   for (let index = 0; index < process.argv.length; index++) {
     const arg = process.argv[index];
+    if (!arg) continue;
     if (arg.startsWith("--extension=")) {
-      args.push(`--extension=${absoluteExtensionPath(arg.slice("--extension=".length))}`);
+      args.push(
+        `--extension=${absoluteExtensionPath(arg.slice("--extension=".length))}`,
+      );
       continue;
     }
     if (arg !== "-e" && arg !== "--extension") continue;
@@ -154,14 +184,23 @@ function inheritedExtensionArgs(): string[] {
   return args;
 }
 
-function textOf(message: Message): string {
-  if (message.role !== "assistant" || !Array.isArray(message.content)) return "";
+function textOf(raw: unknown): string {
+  const message = asRecord(raw);
+  if (message?.role !== "assistant" || !Array.isArray(message.content))
+    return "";
   return message.content
-    .flatMap((part) => (part && part.type === "text" && typeof part.text === "string" ? [part.text] : []))
+    .flatMap((part) => {
+      const record = asRecord(part);
+      return record?.type === "text" && typeof record.text === "string"
+        ? [record.text]
+        : [];
+    })
     .join("\n");
 }
 
-export async function runAgentProcess(request: AgentRunRequest): Promise<AgentRunResult> {
+export async function runAgentProcess(
+  request: AgentRunRequest,
+): Promise<AgentRunResult> {
   const started = Date.now();
   const usage = emptyUsage();
   let turns = 0;
@@ -171,7 +210,7 @@ export async function runAgentProcess(request: AgentRunRequest): Promise<AgentRu
   let stderr = "";
   let stopReason: string | undefined;
   let errorMessage: string | undefined;
-  let timedOut = false;
+  const timeout = { fired: false };
   let lastAssistantText = "";
 
   if (request.signal?.aborted) {
@@ -190,7 +229,10 @@ export async function runAgentProcess(request: AgentRunRequest): Promise<AgentRu
   let promptPath: string | undefined;
   try {
     if (request.agent.systemPrompt.trim()) {
-      const tmp = await writePromptToTempFile(request.agent.name, request.agent.systemPrompt);
+      const tmp = await writePromptToTempFile(
+        request.agent.name,
+        request.agent.systemPrompt,
+      );
       promptDir = tmp.dir;
       promptPath = tmp.filePath;
     }
@@ -229,104 +271,130 @@ export async function runAgentProcess(request: AgentRunRequest): Promise<AgentRu
     const timer =
       request.timeoutMs > 0
         ? setTimeout(() => {
-            timedOut = true;
+            timeout.fired = true;
             controller.abort();
           }, request.timeoutMs)
         : undefined;
 
-    const outcome = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; spawnError?: Error }>(
-      (resolve) => {
-        let settled = false;
-        let buffer = "";
-        let child: ReturnType<typeof spawn>;
-        let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await new Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+      spawnError?: Error;
+    }>((resolve) => {
+      let settled = false;
+      let buffer = "";
+      let child: ReturnType<typeof spawn>;
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
 
-        const finish = (result: { code: number | null; signal: NodeJS.Signals | null; spawnError?: Error }): void => {
-          if (settled) return;
-          settled = true;
-          if (timer) clearTimeout(timer);
-          if (killTimer) clearTimeout(killTimer);
-          controller.signal.removeEventListener("abort", abortProcess);
-          resolve(result);
-        };
+      const finish = (result: {
+        code: number | null;
+        signal: NodeJS.Signals | null;
+        spawnError?: Error;
+      }): void => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        if (killTimer) clearTimeout(killTimer);
+        controller.signal.removeEventListener("abort", abortProcess);
+        resolve(result);
+      };
 
-        const abortProcess = (): void => {
-          if (child.exitCode !== null || child.signalCode !== null) return;
-          if (!child.kill("SIGTERM")) return;
-          killTimer = setTimeout(() => {
-            if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-          }, 5000);
-        };
+      const abortProcess = (): void => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        if (!child.kill("SIGTERM")) return;
+        killTimer = setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null)
+            child.kill("SIGKILL");
+        }, 5000);
+      };
 
-        const processLine = (line: string): void => {
-          if (!line.trim()) return;
-          try {
-            const event = JSON.parse(line) as JsonAgentSessionEvent;
-            if (!event || typeof event !== "object" || event.type !== "message_end") return;
-            const message = event.message;
-            if (!message || typeof message !== "object") return;
-            if (message.role !== "user" && message.role !== "assistant" && message.role !== "toolResult") return;
-            if (message.role !== "assistant") return;
-            if (!Array.isArray(message.content)) return;
-            turns++;
-            provider = typeof message.provider === "string" ? message.provider : provider;
-            model = typeof message.model === "string" ? message.model : model;
-            stopReason = typeof message.stopReason === "string" ? message.stopReason : undefined;
-            errorMessage = typeof message.errorMessage === "string" ? message.errorMessage : undefined;
-            if (message.usage && typeof message.usage === "object") addUsage(usage, message.usage);
-            for (const part of message.content) {
-              if (part && part.type === "toolCall") toolCalls++;
-            }
-            const text = textOf(message);
-            if (text) lastAssistantText = text;
-          } catch {
-            // Ignore malformed child events rather than crashing the parent.
+      const processLine = (line: string): void => {
+        if (!line.trim()) return;
+        try {
+          const event = asRecord(JSON.parse(line));
+          if (event?.type !== "message_end") return;
+          const message = asRecord(event.message);
+          if (message?.role !== "assistant") return;
+          if (!Array.isArray(message.content)) return;
+          turns++;
+          provider =
+            typeof message.provider === "string" ? message.provider : provider;
+          model = typeof message.model === "string" ? message.model : model;
+          stopReason =
+            typeof message.stopReason === "string"
+              ? message.stopReason
+              : undefined;
+          errorMessage =
+            typeof message.errorMessage === "string"
+              ? message.errorMessage
+              : undefined;
+          addUsage(usage, message.usage);
+          for (const part of message.content) {
+            if (asRecord(part)?.type === "toolCall") toolCalls++;
           }
-        };
-
-        try {
-          child = spawn(invocation.command, invocation.args, {
-            cwd: request.cwd,
-            shell: false,
-            stdio: ["pipe", "pipe", "pipe"],
-            env: childEnvironment(),
-          });
-        } catch (error) {
-          finish({ code: null, signal: null, spawnError: error instanceof Error ? error : new Error(String(error)) });
-          return;
+          const text = textOf(message);
+          if (text) lastAssistantText = text;
+        } catch {
+          // Ignore malformed child events rather than crashing the parent.
         }
+      };
 
-        try {
-          child.stdin?.on("error", () => {});
-          child.stdin?.end(`Task: ${request.prompt}\n`);
-        } catch (error) {
-          child.kill("SIGTERM");
-          finish({ code: null, signal: null, spawnError: error instanceof Error ? error : new Error(String(error)) });
-          return;
-        }
+      try {
+        child = spawn(invocation.command, invocation.args, {
+          cwd: request.cwd,
+          shell: false,
+          stdio: ["pipe", "pipe", "pipe"],
+          env: childEnvironment(),
+        });
+      } catch (error) {
+        finish({
+          code: null,
+          signal: null,
+          spawnError: error instanceof Error ? error : new Error(String(error)),
+        });
+        return;
+      }
 
-        child.stdout?.setEncoding("utf8");
-        child.stdout?.on("data", (data: string) => {
-          buffer += data;
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-          for (const line of lines) processLine(line);
-          if (Buffer.byteLength(buffer, "utf8") > MAX_LINE_BYTES) buffer = "";
+      try {
+        child.stdin?.on("error", () => {});
+        child.stdin?.end(`Task: ${request.prompt}\n`);
+      } catch (error) {
+        child.kill("SIGTERM");
+        finish({
+          code: null,
+          signal: null,
+          spawnError: error instanceof Error ? error : new Error(String(error)),
         });
-        child.stderr?.setEncoding("utf8");
-        child.stderr?.on("data", (data: string) => {
-          if (stderr.length < MAX_STDERR_BYTES) stderr += data.slice(0, MAX_STDERR_BYTES - stderr.length);
-        });
-        child.on("close", (code, signal) => {
-          if (buffer.trim()) processLine(buffer);
-          finish({ code, signal });
-        });
-        child.on("error", (error) => finish({ code: null, signal: null, spawnError: error }));
+        return;
+      }
 
-        if (controller.signal.aborted) abortProcess();
-        else controller.signal.addEventListener("abort", abortProcess, { once: true });
-      },
-    );
+      child.stdout?.setEncoding("utf8");
+      child.stdout?.on("data", (data: string) => {
+        buffer += data;
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) processLine(line);
+        if (Buffer.byteLength(buffer, "utf8") > MAX_LINE_BYTES) buffer = "";
+      });
+      child.stderr?.setEncoding("utf8");
+      child.stderr?.on("data", (data: string) => {
+        if (stderr.length < MAX_STDERR_BYTES)
+          stderr += data.slice(0, MAX_STDERR_BYTES - stderr.length);
+      });
+      child.on("close", (code, signal) => {
+        if (buffer.trim()) processLine(buffer);
+        finish({ code, signal });
+      });
+      child.on("error", (error) =>
+        finish({ code: null, signal: null, spawnError: error }),
+      );
+
+      if (controller.signal.aborted) abortProcess();
+      else
+        controller.signal.addEventListener("abort", abortProcess, {
+          once: true,
+        });
+    });
 
     request.signal?.removeEventListener("abort", onAbort);
     if (timer) clearTimeout(timer);
@@ -351,11 +419,11 @@ export async function runAgentProcess(request: AgentRunRequest): Promise<AgentRu
         durationMs: Date.now() - started,
         error: `Failed to spawn subagent: ${outcome.spawnError.message}`,
         stderr: stderr || undefined,
-        timedOut,
+        timedOut: timeout.fired,
       };
     }
 
-    if (request.signal?.aborted || timedOut) {
+    if (request.signal?.aborted || timeout.fired) {
       return {
         status: "aborted",
         output,
@@ -365,9 +433,9 @@ export async function runAgentProcess(request: AgentRunRequest): Promise<AgentRu
         turns,
         toolCalls,
         durationMs: Date.now() - started,
-        error: timedOut ? "Subagent timed out." : "Subagent was aborted.",
+        error: timeout.fired ? "Subagent timed out." : "Subagent was aborted.",
         stderr: stderr || undefined,
-        timedOut,
+        timedOut: timeout.fired,
       };
     }
 
@@ -403,7 +471,11 @@ export async function runAgentProcess(request: AgentRunRequest): Promise<AgentRu
       };
     }
 
-    if (outcome.code !== 0 || stopReason === "error" || stopReason === "length") {
+    if (
+      outcome.code !== 0 ||
+      stopReason === "error" ||
+      stopReason === "length"
+    ) {
       return {
         status: "failed",
         output,
@@ -416,7 +488,8 @@ export async function runAgentProcess(request: AgentRunRequest): Promise<AgentRu
         error:
           stopReason === "length"
             ? "Subagent stopped because it reached the output limit."
-            : errorMessage || `Subagent exited with code ${outcome.code ?? "unknown"}`,
+            : errorMessage ||
+              `Subagent exited with code ${outcome.code ?? "unknown"}`,
         stderr: stderr || undefined,
         exitCode: outcome.code,
       };

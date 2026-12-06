@@ -1,6 +1,6 @@
 import { sanitizeInline } from "./sanitize.ts";
 
-export type TodoStatus = "pending" | "in_progress" | "completed";
+type TodoStatus = "pending" | "in_progress" | "completed";
 
 export interface Todo {
   content: string;
@@ -27,20 +27,29 @@ const MAX_CONTENT = 500;
 
 export function normalizeTodos(input: unknown): Todo[] {
   if (!Array.isArray(input)) return [];
-  return input.slice(0, MAX_TODOS).map((item) => {
-    const value = item as Partial<Todo> | undefined;
-    const content = typeof value?.content === "string" ? sanitizeInline(value.content.slice(0, MAX_CONTENT), MAX_CONTENT) : "";
-    const status: TodoStatus =
-      value?.status === "completed" || value?.status === "in_progress" || value?.status === "pending"
-        ? value.status
-        : "pending";
-    const candidateActiveForm =
-      typeof value?.activeForm === "string"
-        ? sanitizeInline(value.activeForm.slice(0, MAX_CONTENT), MAX_CONTENT)
-        : "";
-    const activeForm = candidateActiveForm.length > 0 ? candidateActiveForm : content;
-    return { content, status, activeForm };
-  }).filter((todo) => todo.content.length > 0);
+  return input
+    .slice(0, MAX_TODOS)
+    .map((item) => {
+      const value = item as Partial<Todo> | undefined;
+      const content =
+        typeof value?.content === "string"
+          ? sanitizeInline(value.content.slice(0, MAX_CONTENT), MAX_CONTENT)
+          : "";
+      const status: TodoStatus =
+        value?.status === "completed" ||
+        value?.status === "in_progress" ||
+        value?.status === "pending"
+          ? value.status
+          : "pending";
+      const candidateActiveForm =
+        typeof value?.activeForm === "string"
+          ? sanitizeInline(value.activeForm.slice(0, MAX_CONTENT), MAX_CONTENT)
+          : "";
+      const activeForm =
+        candidateActiveForm.length > 0 ? candidateActiveForm : content;
+      return { content, status, activeForm };
+    })
+    .filter((todo) => todo.content.length > 0);
 }
 
 export function reconstructTodos(entries: SessionEntryLike[]): Todo[] {
@@ -48,7 +57,12 @@ export function reconstructTodos(entries: SessionEntryLike[]): Todo[] {
   for (const entry of entries) {
     if (entry.type !== "message") continue;
     const message = entry.message;
-    if (!message || message.role !== "toolResult" || message.toolName !== "TodoWrite") continue;
+    if (
+      !message ||
+      message.role !== "toolResult" ||
+      message.toolName !== "TodoWrite"
+    )
+      continue;
     const details = message.details as Partial<TodoDetails> | undefined;
     if (details) todos = normalizeTodos(details.todos);
   }
@@ -70,7 +84,12 @@ export function todoSummary(todos: Todo[]): string {
 
 export function todoPlainLines(todos: Todo[]): string[] {
   return todos.map((todo) => {
-    const icon = todo.status === "completed" ? "✓" : todo.status === "in_progress" ? "■" : "□";
+    const icon =
+      todo.status === "completed"
+        ? "✓"
+        : todo.status === "in_progress"
+          ? "■"
+          : "□";
     const text = todo.status === "in_progress" ? todo.activeForm : todo.content;
     return `${icon} ${text}`;
   });

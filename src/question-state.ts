@@ -1,9 +1,13 @@
-import { sanitizeInline, sanitizeMultiline, sliceCodePoints } from "./sanitize.ts";
+import {
+  sanitizeInline,
+  sanitizeMultiline,
+  sliceCodePoints,
+} from "./sanitize.ts";
 
-export interface RawQuestionOption {
+interface RawQuestionOption {
   label: string;
-  description?: string;
-  preview?: string;
+  description?: string | undefined;
+  preview?: string | undefined;
 }
 
 export interface RawQuestion {
@@ -36,7 +40,10 @@ export interface QuestionnaireResult {
 
 export function truncateHeader(header: string, fallback: string): string {
   const value = sanitizeInline(header, 200);
-  return sliceCodePoints(value.length > 0 ? value : sanitizeInline(fallback, 200), 12);
+  return sliceCodePoints(
+    value.length > 0 ? value : sanitizeInline(fallback, 200),
+    12,
+  );
 }
 
 export function normalizeQuestions(input: RawQuestion[]): Question[] {
@@ -47,8 +54,12 @@ export function normalizeQuestions(input: RawQuestion[]): Question[] {
     question: sanitizeMultiline(question.question, 4000),
     options: question.options.map((option) => ({
       label: sanitizeInline(option.label, 500),
-      description: option.description ? sanitizeMultiline(option.description, 2000) : undefined,
-      preview: option.preview ? sanitizeMultiline(option.preview, 4000) : undefined,
+      description: option.description
+        ? sanitizeMultiline(option.description, 2000)
+        : undefined,
+      preview: option.preview
+        ? sanitizeMultiline(option.preview, 4000)
+        : undefined,
     })),
   }));
 }
@@ -66,18 +77,27 @@ export function toggleMultiSelectEdit(
   question: Question,
   index: number,
 ): void {
-  selected.set(question.id, toggleIndex(selected.get(question.id) ?? new Set<number>(), index));
+  selected.set(
+    question.id,
+    toggleIndex(selected.get(question.id) ?? new Set<number>(), index),
+  );
   answers.delete(question.id);
 }
 
-export function selectedLabels(question: Question, selected: Set<number>): string[] {
+export function selectedLabels(
+  question: Question,
+  selected: Set<number>,
+): string[] {
   return [...selected]
     .sort((a, b) => a - b)
     .map((index) => question.options[index]?.label)
     .filter((label): label is string => Boolean(label));
 }
 
-export function parseMultiSelectInput(value: string, optionCount: number): number[] {
+export function parseMultiSelectInput(
+  value: string,
+  optionCount: number,
+): number[] {
   const indices = value
     .slice(0, 1000)
     .split(",")
@@ -85,11 +105,16 @@ export function parseMultiSelectInput(value: string, optionCount: number): numbe
     .map((part) => part.trim())
     .filter((part) => /^\d+$/.test(part))
     .map((part) => Number.parseInt(part, 10) - 1)
-    .filter((index) => Number.isInteger(index) && index >= 0 && index < optionCount);
+    .filter(
+      (index) => Number.isInteger(index) && index >= 0 && index < optionCount,
+    );
   return [...new Set(indices)].sort((a, b) => a - b);
 }
 
-export function allAnswered(questions: Question[], answers: Map<string, Answer>): boolean {
+export function allAnswered(
+  questions: Question[],
+  answers: Map<string, Answer>,
+): boolean {
   return questions.every((question) => answers.has(question.id));
 }
 
@@ -100,7 +125,8 @@ export function formatQuestionnaireResult(result: QuestionnaireResult): string {
   return result.answers
     .map((answer) => {
       const prefix = `${sanitizeInline(answer.header, 200)}: `;
-      if (answer.wasCustom) return `${prefix}user wrote: ${sanitizeInline(answer.labels.join(", "), 2000)}`;
+      if (answer.wasCustom)
+        return `${prefix}user wrote: ${sanitizeInline(answer.labels.join(", "), 2000)}`;
       const numbered = answer.labels.map((label, index) => {
         const number = answer.indices[index] ?? index + 1;
         return `${number}. ${sanitizeInline(label, 500)}`;

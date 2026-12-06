@@ -1,0 +1,6 @@
+# bun fmt output changes between bun versions. Bump the bun pin and format in
+# the same commit so a version bump never shows up as a surprise reformat later.
+[fmt]
+printWidth = 80
+sortImports = true
+sortPackageJson = true

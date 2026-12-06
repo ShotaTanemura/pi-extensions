@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
+
 import type { AgentDefinition } from "../src/agent-definitions.ts";
-import { emptyUsage, type AgentRunRequest, type AgentRunResult } from "../src/agent-runner.ts";
+import {
+  type AgentRunRequest,
+  type AgentRunResult,
+  emptyUsage,
+} from "../src/agent-runner.ts";
 import { AgentScheduler, type AgentTask } from "../src/agent-scheduler.ts";
 
 const agent: AgentDefinition = {
@@ -20,7 +25,14 @@ function request(name: string): Omit<AgentRunRequest, "signal" | "timeoutMs"> {
 }
 
 function completed(name: string): AgentRunResult {
-  return { status: "completed", output: name, usage: emptyUsage(), turns: 1, toolCalls: 0, durationMs: 1 };
+  return {
+    status: "completed",
+    output: name,
+    usage: emptyUsage(),
+    turns: 1,
+    toolCalls: 0,
+    durationMs: 1,
+  };
 }
 
 function tick(): Promise<void> {
@@ -46,7 +58,8 @@ describe("agent scheduler", () => {
 
     const first = scheduler.enqueue(request("a"));
     const second = scheduler.enqueue(request("b"));
-    if ("error" in first || "error" in second) throw new Error("unexpected rejection");
+    if ("error" in first || "error" in second)
+      throw new Error("unexpected rejection");
     await tick();
     expect(started).toEqual(["a"]);
     expect(first.status).toBe("running");
@@ -95,7 +108,8 @@ describe("agent scheduler", () => {
     });
     const first = scheduler.enqueue(request("a"));
     const second = scheduler.enqueue(request("b"));
-    if ("error" in first || "error" in second) throw new Error("unexpected rejection");
+    if ("error" in first || "error" in second)
+      throw new Error("unexpected rejection");
     scheduler.killAll();
     expect(second.status).toBe("aborted");
     expect(second.result?.status).toBe("aborted");
@@ -132,12 +146,15 @@ describe("agent scheduler", () => {
     });
     const first = scheduler.enqueue(request("a"));
     const second = scheduler.enqueue(request("b"));
-    if ("error" in first || "error" in second) throw new Error("unexpected rejection");
+    if ("error" in first || "error" in second)
+      throw new Error("unexpected rejection");
     await tick();
     expect(scheduler.kill(second.id)).toBe(true);
     expect(second.status).toBe("aborted");
     expect(first.status).toBe("running");
     expect(started).toBe(1);
-    expect(finished[0].id).toBe(second.id);
+    const finishedTask = finished[0];
+    if (!finishedTask) throw new Error("expected a finished task");
+    expect(finishedTask.id).toBe(second.id);
   });
 });

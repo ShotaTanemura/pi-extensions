@@ -1,14 +1,15 @@
+import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "bun:test";
+
 import {
+  type AgentDefinition,
   findNearestProjectAgentsDir,
   loadAgentsFromDir,
   mergeAgentDefinitions,
   normalizeAgentName,
   resolveAgent,
-  type AgentDefinition,
 } from "../src/agent-definitions.ts";
 
 function builtin(name: string): AgentDefinition {
@@ -25,18 +26,42 @@ describe("agent definitions", () => {
   });
 
   test("builtins win over user and project definitions", () => {
-    const user = { ...builtin("Explore"), source: "user" as const, description: "user" };
-    const project = { ...builtin("Explore"), source: "project" as const, description: "project" };
-    const merged = mergeAgentDefinitions([builtin("Explore")], [user], [project]);
+    const user = {
+      ...builtin("Explore"),
+      source: "user" as const,
+      description: "user",
+    };
+    const project = {
+      ...builtin("Explore"),
+      source: "project" as const,
+      description: "project",
+    };
+    const merged = mergeAgentDefinitions(
+      [builtin("Explore")],
+      [user],
+      [project],
+    );
     expect(merged).toHaveLength(1);
-    expect(merged[0].source).toBe("builtin");
+    const first = merged[0];
+    if (!first) throw new Error("expected a merged agent");
+    expect(first.source).toBe("builtin");
   });
 
   test("user definitions fill gaps and project definitions cannot shadow them", () => {
     const user = { ...builtin("custom"), source: "user" as const };
-    const project = { ...builtin("custom"), source: "project" as const, description: "project" };
-    const merged = mergeAgentDefinitions([builtin("Explore")], [user], [project]);
-    expect(merged.find((agent) => agent.name === "custom")?.source).toBe("user");
+    const project = {
+      ...builtin("custom"),
+      source: "project" as const,
+      description: "project",
+    };
+    const merged = mergeAgentDefinitions(
+      [builtin("Explore")],
+      [user],
+      [project],
+    );
+    expect(merged.find((agent) => agent.name === "custom")?.source).toBe(
+      "user",
+    );
   });
 
   test("resolves namespaced agent names", () => {
@@ -64,13 +89,15 @@ describe("agent definitions", () => {
     writeFileSync(join(dir, "broken.md"), "---\ndescription: [unclosed\n---\n");
     const agents = loadAgentsFromDir(dir, "user");
     expect(agents).toHaveLength(1);
-    expect(agents[0]).toMatchObject({
+    const agent = agents[0];
+    if (!agent) throw new Error("expected a loaded agent");
+    expect(agent).toMatchObject({
       name: "worker",
       description: "Does work",
       tools: ["read", "bash"],
       model: "sonnet",
       source: "user",
     });
-    expect(agents[0].systemPrompt).toContain("You work.");
+    expect(agent.systemPrompt).toContain("You work.");
   });
 });

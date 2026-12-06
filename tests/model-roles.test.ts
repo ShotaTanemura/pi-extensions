@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
+
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { backgroundLimits, findModel, modelSpec, resolveModel, roleForAlias } from "../src/model-roles.ts";
+
+import {
+  backgroundLimits,
+  findModel,
+  modelSpec,
+  resolveModel,
+  roleForAlias,
+} from "../src/model-roles.ts";
 
 const parent = { provider: "opencode", id: "deepseek-v4.1-flash" };
 const judgment = { provider: "opencode", id: "deepseek-v4-pro" };
@@ -28,14 +36,18 @@ describe("model roles", () => {
   });
 
   test("uses a configured role override", () => {
-    const resolved = resolveModel(ctx, "opus", { models: { judgment: "opencode/deepseek-v4-pro" } });
+    const resolved = resolveModel(ctx, "opus", {
+      models: { judgment: "opencode/deepseek-v4-pro" },
+    });
     expect(resolved.model?.provider).toBe(judgment.provider);
     expect(resolved.model?.id).toBe(judgment.id);
     expect(resolved.role).toBe("judgment");
   });
 
   test("falls back to the active model when a role override is unavailable", () => {
-    const resolved = resolveModel(ctx, "opus", { models: { judgment: "missing/model" } });
+    const resolved = resolveModel(ctx, "opus", {
+      models: { judgment: "missing/model" },
+    });
     expect(resolved.model?.provider).toBe(parent.provider);
     expect(resolved.model?.id).toBe(parent.id);
     expect(resolved.note).toContain("unavailable");
@@ -43,7 +55,9 @@ describe("model roles", () => {
 
   test("resolves explicit provider/model IDs", () => {
     expect(findModel(ctx, "opencode/deepseek-v4-pro")?.id).toBe(judgment.id);
-    expect(resolveModel(ctx, "opencode/deepseek-v4-pro").model?.id).toBe(judgment.id);
+    expect(resolveModel(ctx, "opencode/deepseek-v4-pro").model?.id).toBe(
+      judgment.id,
+    );
   });
 
   test("rejects an unknown explicit model", () => {
@@ -55,11 +69,23 @@ describe("model roles", () => {
   });
 
   test("clamps background limits", () => {
-    expect(backgroundLimits({ background: { maxConcurrent: 100, maxTotal: 1000, timeoutMs: 999999999 } })).toEqual({
+    expect(
+      backgroundLimits({
+        background: {
+          maxConcurrent: 100,
+          maxTotal: 1000,
+          timeoutMs: 999999999,
+        },
+      }),
+    ).toEqual({
       maxConcurrent: 8,
       maxTotal: 64,
       timeoutMs: 3600000,
     });
-    expect(backgroundLimits({})).toEqual({ maxConcurrent: 2, maxTotal: 16, timeoutMs: 600000 });
+    expect(backgroundLimits({})).toEqual({
+      maxConcurrent: 2,
+      maxTotal: 16,
+      timeoutMs: 600000,
+    });
   });
 });

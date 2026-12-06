@@ -1,24 +1,34 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import { matchesKey, Text, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+
+import { sanitizeInline } from "./sanitize.ts";
 import {
   allTodosCompleted,
   normalizeTodos,
   reconstructTodos,
-  todoPlainLines,
-  todoSummary,
   type Todo,
   type TodoDetails,
+  todoPlainLines,
+  todoSummary,
 } from "./todo-state.ts";
-import { sanitizeInline } from "./sanitize.ts";
 
 const TodoSchema = Type.Object({
-  content: Type.String({ maxLength: 500, description: "Imperative description of the task" }),
+  content: Type.String({
+    maxLength: 500,
+    description: "Imperative description of the task",
+  }),
   status: StringEnum(["pending", "in_progress", "completed"] as const, {
     description: "Current status of the task",
   }),
-  activeForm: Type.String({ maxLength: 500, description: "Present continuous form shown while the task is in progress" }),
+  activeForm: Type.String({
+    maxLength: 500,
+    description: "Present continuous form shown while the task is in progress",
+  }),
 });
 
 const TodoWriteParams = Type.Object({
@@ -29,7 +39,7 @@ const TodoWriteParams = Type.Object({
 });
 
 function reconstruct(ctx: ExtensionContext): Todo[] {
-  return reconstructTodos(ctx.sessionManager.getBranch() as Parameters<typeof reconstructTodos>[0]);
+  return reconstructTodos(ctx.sessionManager.getBranch());
 }
 
 type Theme = ExtensionContext["ui"]["theme"];
@@ -38,7 +48,9 @@ function todoLine(theme: Theme, todo: Todo): string {
   const content = sanitizeInline(todo.content, 500);
   const activeForm = sanitizeInline(todo.activeForm, 500);
   if (todo.status === "completed") {
-    return theme.fg("success", "✓ ") + theme.fg("dim", theme.strikethrough(content));
+    return (
+      theme.fg("success", "✓ ") + theme.fg("dim", theme.strikethrough(content))
+    );
   }
   if (todo.status === "in_progress") {
     return theme.fg("accent", "■ ") + theme.fg("text", activeForm);
@@ -62,8 +74,8 @@ class TodoListComponent {
   private readonly todos: Todo[];
   private readonly theme: Theme;
   private readonly onClose: () => void;
-  private cachedWidth?: number;
-  private cachedLines?: string[];
+  private cachedWidth?: number | undefined;
+  private cachedLines?: string[] | undefined;
 
   constructor(todos: Todo[], theme: Theme, onClose: () => void) {
     this.todos = todos;
@@ -72,7 +84,8 @@ class TodoListComponent {
   }
 
   handleInput(data: string): void {
-    if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) this.onClose();
+    if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c"))
+      this.onClose();
   }
 
   render(width: number): string[] {
@@ -80,19 +93,35 @@ class TodoListComponent {
     const theme = this.theme;
     const lines: string[] = [""];
     const title = theme.fg("accent", " Todos ");
-    lines.push(truncateToWidth(theme.fg("borderMuted", "─".repeat(3)) + title + theme.fg("borderMuted", "─".repeat(Math.max(0, width - 10))), width));
+    lines.push(
+      truncateToWidth(
+        theme.fg("borderMuted", "─".repeat(3)) +
+          title +
+          theme.fg("borderMuted", "─".repeat(Math.max(0, width - 10))),
+        width,
+      ),
+    );
     lines.push("");
     if (this.todos.length === 0) {
-      lines.push(truncateToWidth(`  ${theme.fg("dim", "No todos yet.")}`, width));
+      lines.push(
+        truncateToWidth(`  ${theme.fg("dim", "No todos yet.")}`, width),
+      );
     } else {
-      lines.push(truncateToWidth(`  ${theme.fg("muted", todoSummary(this.todos))}`, width));
+      lines.push(
+        truncateToWidth(
+          `  ${theme.fg("muted", todoSummary(this.todos))}`,
+          width,
+        ),
+      );
       lines.push("");
       for (const todo of this.todos) {
         lines.push(truncateToWidth(`  ${todoLine(theme, todo)}`, width));
       }
     }
     lines.push("");
-    lines.push(truncateToWidth(`  ${theme.fg("dim", "Press Escape to close")}`, width));
+    lines.push(
+      truncateToWidth(`  ${theme.fg("dim", "Press Escape to close")}`, width),
+    );
     lines.push("");
     this.cachedWidth = width;
     this.cachedLines = lines;
@@ -121,7 +150,8 @@ export function registerTodoWrite(pi: ExtensionAPI): void {
     label: "TodoWrite",
     description:
       "Replace the current todo list. Use this to open a playbook's steps before starting work and to keep status current as steps finish.",
-    promptSnippet: "Replace the complete todo list with the current task statuses",
+    promptSnippet:
+      "Replace the complete todo list with the current task statuses",
     promptGuidelines: [
       "Use TodoWrite with the complete list on every call; it replaces the previous list.",
       "When a workflow says to open a TodoWrite list, put that workflow's steps first, copied verbatim.",
@@ -133,7 +163,10 @@ export function registerTodoWrite(pi: ExtensionAPI): void {
       if (signal?.aborted) {
         return {
           content: [{ type: "text", text: "Todo update was cancelled." }],
-          details: { todos: [...todos], error: "Todo update was cancelled." } as TodoDetails,
+          details: {
+            todos: [...todos],
+            error: "Todo update was cancelled.",
+          } satisfies TodoDetails,
           isError: true,
         };
       }
@@ -151,7 +184,8 @@ export function registerTodoWrite(pi: ExtensionAPI): void {
     renderCall(args, theme) {
       const list = Array.isArray(args.todos) ? args.todos : [];
       return new Text(
-        theme.fg("toolTitle", theme.bold("TodoWrite ")) + theme.fg("accent", `${list.length} todos`),
+        theme.fg("toolTitle", theme.bold("TodoWrite ")) +
+          theme.fg("accent", `${list.length} todos`),
         0,
         0,
       );
@@ -161,9 +195,18 @@ export function registerTodoWrite(pi: ExtensionAPI): void {
       const details = result.details as TodoDetails | undefined;
       if (!details) {
         const text = result.content[0];
-        return new Text(text?.type === "text" ? sanitizeInline(text.text, 2000) : "", 0, 0);
+        return new Text(
+          text?.type === "text" ? sanitizeInline(text.text, 2000) : "",
+          0,
+          0,
+        );
       }
-      if (details.error) return new Text(theme.fg("error", sanitizeInline(details.error, 500)), 0, 0);
+      if (details.error)
+        return new Text(
+          theme.fg("error", sanitizeInline(details.error, 500)),
+          0,
+          0,
+        );
       const list = Array.isArray(details.todos) ? details.todos : [];
       if (list.length === 0) return new Text(theme.fg("dim", "No todos"), 0, 0);
       const shown = expanded ? list : list.slice(0, 8);
@@ -181,7 +224,10 @@ export function registerTodoWrite(pi: ExtensionAPI): void {
     handler: async (_args, ctx) => {
       todos = reconstruct(ctx);
       if (ctx.mode !== "tui") {
-        ctx.ui.notify(todos.length === 0 ? "No todos." : todoPlainLines(todos).join("\n"), "info");
+        ctx.ui.notify(
+          todos.length === 0 ? "No todos." : todoPlainLines(todos).join("\n"),
+          "info",
+        );
         return;
       }
       await ctx.ui.custom<void>((_tui, theme, _kb, done) => {

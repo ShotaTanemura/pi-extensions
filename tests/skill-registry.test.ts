@@ -1,7 +1,8 @@
+import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "bun:test";
+
 import {
   formatSkillNames,
   parseSkillQuery,
@@ -29,7 +30,10 @@ const skills = [
 
 describe("parseSkillQuery", () => {
   test("parses plain and namespaced names", () => {
-    expect(parseSkillQuery("me-mode")).toEqual({ raw: "me-mode", name: "me-mode" });
+    expect(parseSkillQuery("me-mode")).toEqual({
+      raw: "me-mode",
+      name: "me-mode",
+    });
     expect(parseSkillQuery("me-stack:me-mode")).toEqual({
       raw: "me-stack:me-mode",
       namespace: "me-stack",
@@ -43,7 +47,9 @@ describe("parseSkillQuery", () => {
   });
 
   test("rejects path traversal", () => {
-    expect(validateSkillQuery(parseSkillQuery("../../etc/passwd"))).toBeDefined();
+    expect(
+      validateSkillQuery(parseSkillQuery("../../etc/passwd")),
+    ).toBeDefined();
     expect(validateSkillQuery(parseSkillQuery("a/b"))).toBeDefined();
     expect(validateSkillQuery(parseSkillQuery(""))).toBeDefined();
   });
@@ -52,11 +58,18 @@ describe("parseSkillQuery", () => {
 describe("resolveSkillEntry", () => {
   test("resolves exact and namespaced names", () => {
     expect(resolveSkillEntry(skills, "me-mode").entry?.name).toBe("me-mode");
-    expect(resolveSkillEntry(skills, "me-stack:me-mode").entry?.name).toBe("me-mode");
+    expect(resolveSkillEntry(skills, "me-stack:me-mode").entry?.name).toBe(
+      "me-mode",
+    );
   });
 
   test("fails closed on ambiguity", () => {
-    const duplicate = [...skills, { ...skills[0], baseDir: "/other/me-mode", source: "other" }];
+    const meMode = skills[0];
+    if (!meMode) throw new Error("missing skill fixture");
+    const duplicate = [
+      ...skills,
+      { ...meMode, baseDir: "/other/me-mode", source: "other" },
+    ];
     const result = resolveSkillEntry(duplicate, "me-mode");
     expect(result.entry).toBeUndefined();
     expect(result.error).toContain("Ambiguous");
@@ -64,7 +77,12 @@ describe("resolveSkillEntry", () => {
   });
 
   test("uses namespace to break ambiguity", () => {
-    const duplicate = [...skills, { ...skills[0], baseDir: "/other/me-mode", source: "other" }];
+    const meMode = skills[0];
+    if (!meMode) throw new Error("missing skill fixture");
+    const duplicate = [
+      ...skills,
+      { ...meMode, baseDir: "/other/me-mode", source: "other" },
+    ];
     const result = resolveSkillEntry(duplicate, "me-stack:me-mode");
     expect(result.entry?.source).toBe("me-stack");
   });
@@ -81,7 +99,11 @@ describe("skill entries", () => {
     const entry = skillEntryFromCommand({
       name: "skill:me-mode",
       description: "mode",
-      sourceInfo: { path: "/skills/me-mode/SKILL.md", source: "me-stack", scope: "user" },
+      sourceInfo: {
+        path: "/skills/me-mode/SKILL.md",
+        source: "me-stack",
+        scope: "user",
+      },
     });
     expect(entry.name).toBe("me-mode");
     expect(entry.filePath).toBe("/skills/me-mode/SKILL.md");

@@ -1,7 +1,8 @@
 import type { AgentRunRequest, AgentRunResult } from "./agent-runner.ts";
 import { emptyUsage } from "./agent-runner.ts";
 
-export type AgentTaskStatus = "queued" | "running" | "completed" | "failed" | "aborted";
+type AgentTaskStatus =
+  "queued" | "running" | "completed" | "failed" | "aborted";
 
 export interface AgentTask {
   id: string;
@@ -9,10 +10,10 @@ export interface AgentTask {
   controller: AbortController;
   status: AgentTaskStatus;
   createdAt: number;
-  sessionId?: string;
-  startedAt?: number;
-  finishedAt?: number;
-  result?: AgentRunResult;
+  sessionId?: string | undefined;
+  startedAt?: number | undefined;
+  finishedAt?: number | undefined;
+  result?: AgentRunResult | undefined;
 }
 
 export interface AgentSchedulerOptions {
@@ -43,9 +44,14 @@ export class AgentScheduler {
 
   constructor(private readonly options: AgentSchedulerOptions) {}
 
-  enqueue(request: Omit<AgentRunRequest, "signal" | "timeoutMs">, sessionId?: string): AgentTask | { error: string } {
+  enqueue(
+    request: Omit<AgentRunRequest, "signal" | "timeoutMs">,
+    sessionId?: string,
+  ): AgentTask | { error: string } {
     if (this.liveCount() >= this.options.maxTotal) {
-      return { error: `Too many subagents (${this.options.maxTotal}). Wait for a running agent to finish.` };
+      return {
+        error: `Too many subagents (${this.options.maxTotal}). Wait for a running agent to finish.`,
+      };
     }
     const task: AgentTask = {
       id: `agent-${++this.counter}`,
