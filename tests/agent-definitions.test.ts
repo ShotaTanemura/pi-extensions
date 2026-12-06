@@ -1,8 +1,9 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
+  findNearestProjectAgentsDir,
   loadAgentsFromDir,
   mergeAgentDefinitions,
   normalizeAgentName,
@@ -42,6 +43,16 @@ describe("agent definitions", () => {
     const agents = [builtin("me-agent"), builtin("comment-sicko")];
     expect(resolveAgent(agents, "me-stack:me-agent")?.name).toBe("me-agent");
     expect(resolveAgent(agents, "missing")).toBeUndefined();
+  });
+
+  test("stops project agent discovery at the git root", () => {
+    const outer = mkdtempSync(join(tmpdir(), "pi-agents-outer-"));
+    const root = join(outer, "repo");
+    const nested = join(root, "packages", "app");
+    mkdirSync(join(outer, ".pi", "agents"), { recursive: true });
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(root, ".git"), "gitdir: elsewhere\n");
+    expect(findNearestProjectAgentsDir(nested)).toBeUndefined();
   });
 
   test("loads markdown agents and skips malformed files", () => {

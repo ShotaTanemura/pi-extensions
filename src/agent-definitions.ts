@@ -140,11 +140,20 @@ function isDirectory(path: string): boolean {
   }
 }
 
+function isGitRoot(dir: string): boolean {
+  try {
+    return statSync(join(dir, ".git")).isDirectory() || statSync(join(dir, ".git")).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export function findNearestProjectAgentsDir(cwd: string): string | undefined {
   let current = cwd;
   while (true) {
     const candidate = join(current, CONFIG_DIR_NAME, "agents");
     if (isDirectory(candidate)) return candidate;
+    if (isGitRoot(current)) return undefined;
     const parent = dirname(current);
     if (parent === current) return undefined;
     current = parent;

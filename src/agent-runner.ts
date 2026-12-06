@@ -7,6 +7,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { truncateHead } from "@earendil-works/pi-coding-agent";
 import type { AgentDefinition } from "./agent-definitions.ts";
+import type { WorktreeInfo } from "./worktree.ts";
 
 const MAX_OUTPUT_BYTES = 50 * 1024;
 const MAX_OUTPUT_LINES = 2000;
@@ -21,6 +22,7 @@ export interface AgentRunRequest {
   tools?: string[];
   noMcp?: boolean;
   cwd: string;
+  worktree?: WorktreeInfo;
   approve: boolean;
   timeoutMs: number;
   signal?: AbortSignal;
@@ -130,18 +132,23 @@ function childEnvironment(): NodeJS.ProcessEnv {
   return env;
 }
 
+function absoluteExtensionPath(value: string): string {
+  if (value.startsWith("builtin:") || /^[a-z]+:/i.test(value) && !/^[a-z]:[\\/]/i.test(value)) return value;
+  return path.resolve(process.cwd(), value);
+}
+
 function inheritedExtensionArgs(): string[] {
   const args: string[] = [];
   for (let index = 0; index < process.argv.length; index++) {
     const arg = process.argv[index];
     if (arg.startsWith("--extension=")) {
-      args.push(arg);
+      args.push(`--extension=${absoluteExtensionPath(arg.slice("--extension=".length))}`);
       continue;
     }
     if (arg !== "-e" && arg !== "--extension") continue;
     const value = process.argv[index + 1];
     if (!value) continue;
-    args.push(arg, value);
+    args.push(arg, absoluteExtensionPath(value));
     index++;
   }
   return args;

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { childToolList } from "../src/agent-tool.ts";
+import { childToolList, resultText } from "../src/agent-tool.ts";
 import { buildAgentArgs } from "../src/agent-runner.ts";
 import type { AgentDefinition } from "../src/agent-definitions.ts";
+import { emptyUsage } from "../src/agent-runner.ts";
 
 describe("agent argv", () => {
   test("builds an explicit, non-interactive child invocation", () => {
@@ -49,6 +50,23 @@ describe("agent argv", () => {
     const args = buildAgentArgs({ tools: [], noMcp: true, approve: false });
     expect(args).toContain("--no-tools");
     expect(args).toContain("--no-mcp");
+  });
+
+  test("puts the worktree path and branch in model-facing content", () => {
+    const text = resultText(
+      "Explore",
+      {
+        status: "completed",
+        output: "done",
+        usage: emptyUsage(),
+        turns: 1,
+        toolCalls: 1,
+        durationMs: 100,
+      },
+      undefined,
+      { path: "/tmp/wt", branch: "pi-agent/x-1234", repoRoot: "/repo", parentDir: "/tmp" },
+    );
+    expect(text).toContain("Worktree: /tmp/wt (pi-agent/x-1234)");
   });
 
   test("preserves an empty parent tool set instead of widening to defaults", () => {

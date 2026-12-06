@@ -29,8 +29,27 @@ Built-in agents:
 load from `.pi/agents/*.md` only when the project is trusted, and cannot
 shadow built-in or user agents.
 
-Subagents run in the current working directory. Worktree isolation is not
-available yet.
+Subagents run in the current working directory by default. Pass
+`isolation: "worktree"` to run one in a temporary git worktree rooted at
+`HEAD`. The worktree keeps the caller's subdirectory, so an agent started in
+`packages/foo` works in `<worktree>/packages/foo`. The path and branch are
+returned in the model-facing tool result and in the completion notice.
+
+Worktrees do not include uncommitted parent changes. Changes are never
+auto-applied. To integrate and clean up:
+
+```bash
+# <path> and <branch> are the values returned in the tool result
+git -C <path> add -A
+git -C <path> commit -m "agent changes"
+git -C <repo> merge <branch>
+git -C <repo> worktree remove --force <path>
+git -C <repo> branch -d <branch>
+rm -rf "$(dirname <path>)"
+```
+
+The extension suppresses repository hooks and neutralizes configured Git
+filters during worktree creation, and it does not follow submodules.
 
 Background agents are bounded. Defaults are two concurrent agents, sixteen
 live agents per session, and a ten-minute timeout. `/agents` lists or cancels
@@ -67,6 +86,70 @@ in `~/.pi/agent/claude-compat.json`:
 
 The child is always launched with an explicit `provider/model`. An unavailable
 override falls back to the active model and reports the substitution.
+
+## Nix and dotfiles integration
+
+The recommended setup keeps skill content in its owning repository and points
+Pi at it. For Home Manager:
+
+```nix
+# flake.nix inputs
+me-stack.url = "github:ShotaTanemura/me-stack";
+me-stack.flake = false;
+
+# home module
+let
+  patchedGrilling = pkgs.runCommand "grilling-skill" { } ''
+    cp -r ${inputs.mattpocock-skills}/skills/productivity/grilling $out
+    chmod -R u+w $out
+    cat ${./config/claude/skill-patches/grilling-askuserquestion.md} >> $out/SKILL.md
+  '';
+in
+{
+  programs.pi-coding-agent = {
+    enable = true;
+
+    settings = {
+      packages = [
+        "git:github.com/ShotaTanemura/pi-extensions@<tag-or-commit>"
+      ];
+
+      skills = [
+        "${inputs.me-stack}/skills"
+        "${patchedGrilling}"
+        "${./config/claude/skills/me-grill}"
+        "${./config/claude/skills/me-grill-with-docs}"
+        "${inputs.mattpocock-skills}/skills/engineering/domain-modeling"
+      ];
+    };
+  };
+}
+```
+
+Pin the package to a tag or commit. If you use `pi install` instead of the
+declarative `settings.packages` list, set `mutableSettings = true` so Pi can
+write the package entry to `settings.json`.
+
+The package itself is the extension. me-stack, me-grill, grilling, and
+domain-modeling remain separate skill sources.
+
+## Claude compatibility notes
+
+Supported:
+
+- `Skill`, `AskUserQuestion`, `TodoWrite`, `Agent`.
+- `me-stack:` agent prefixes and `/me-grill` style command aliases.
+- `isolation: "worktree"` and bounded background agents.
+- Role words `opus`, `sonnet`, and `haiku` as provider-agnostic role aliases.
+
+Not yet mapped:
+
+- Claude Code's `/simplify` command.
+- `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, and `~/.claude/projects`
+  assumptions in the later me-stack playbooks.
+- Claude-only agent frontmatter fields such as `background` are ignored.
+- Claude tool names in agent frontmatter (`Read`, `Grep`, `Glob`) are not
+  mapped to Pi names yet; use Pi names (`read`, `grep`, `find`, `ls`).
 
 ## Development
 
