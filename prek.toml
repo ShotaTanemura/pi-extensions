@@ -1,0 +1,28 @@
+# Hook entries call the same bun scripts CI runs, so local and CI cannot drift.
+# Install once per clone with: prek install
+default_install_hook_types = ["pre-commit", "pre-push", "commit-msg"]
+default_stages = ["pre-commit"]
+
+[[repos]]
+repo = "builtin"
+hooks = [
+  { id = "trailing-whitespace" },
+  { id = "end-of-file-fixer" },
+  { id = "check-added-large-files" },
+  { id = "check-merge-conflict" },
+  { id = "check-yaml" },
+  { id = "check-json" },
+  { id = "check-toml" },
+  { id = "detect-private-key" },
+]
+
+[[repos]]
+repo = "local"
+hooks = [
+  { id = "fmt", name = "bun fmt", entry = "bun fmt --staged", language = "system", pass_filenames = false, require_serial = true },
+  { id = "lint", name = "eslint", entry = "bunx eslint", language = "system", files = "\\.ts$", require_serial = true },
+  { id = "typecheck", name = "tsc", entry = "bun run typecheck", language = "system", pass_filenames = false, stages = ["pre-push"] },
+  { id = "test", name = "bun test", entry = "bun test", language = "system", pass_filenames = false, stages = ["pre-push"] },
+  { id = "knip", name = "knip", entry = "bun run knip", language = "system", pass_filenames = false, stages = ["pre-push"] },
+  { id = "commitlint", name = "commitlint", entry = "bun run commitlint --edit", language = "system", stages = ["commit-msg"] },
+]
