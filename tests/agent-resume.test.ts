@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -65,7 +66,7 @@ type Execute = (
   isError?: boolean;
 }>;
 
-function setup(config: object = {}) {
+function setup(config: object = {}, cwd = root) {
   writeFileSync(
     join(root, "agent", "claude-compat.json"),
     JSON.stringify({
@@ -79,6 +80,10 @@ function setup(config: object = {}) {
     { execute: Execute; defaultActive?: boolean }
   >();
   const handlers = new Map<string, () => unknown>();
+  const commands = new Map<
+    string,
+    { handler: (args: string, ctx: unknown) => Promise<void> }
+  >();
   const notices: Array<{ customType: string; content: string }> = [];
   const pi = {
     registerTool: (tool: {
@@ -86,7 +91,10 @@ function setup(config: object = {}) {
       execute: Execute;
       defaultActive?: boolean;
     }) => tools.set(tool.name, tool),
-    registerCommand() {},
+    registerCommand: (
+      name: string,
+      command: { handler: (args: string, ctx: unknown) => Promise<void> },
+    ) => commands.set(name, command),
     on: (name: string, handler: () => unknown) => handlers.set(name, handler),
     getActiveTools: () => [],
     getCommands: () => [],
@@ -95,7 +103,7 @@ function setup(config: object = {}) {
   };
   registerAgent(pi as never);
   const ctx = {
-    cwd: root,
+    cwd,
     thinkingLevel: "off",
     model: models[0],
     isProjectTrusted: () => false,
@@ -112,6 +120,11 @@ function setup(config: object = {}) {
     notices,
     call,
     shutdown: () => handlers.get("session_shutdown")?.(),
+    killAll: () =>
+      commands.get("agents")?.handler("", {
+        mode: "tui",
+        ui: { notify() {}, select: async () => "Kill all" },
+      }),
     log: () => readFileSync(logPath, "utf8").trim().split("\n"),
   };
 }
@@ -275,6 +288,40 @@ describe("agent ids and SendMessage", () => {
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("Too many subagents (1)");
     await until(() => notices.length === 1);
+  });
+
+  test("a resume cancelled while queued leaves the first run's worktree in place", async () => {
+    const repo = mkdtempSync(join(root, "repo-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+    git("init");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "T");
+    writeFileSync(join(repo, "f"), "x");
+    git("add", ".");
+    git("commit", "-m", "init");
+
+    const { call, notices, killAll } = setup(
+      { background: { maxConcurrent: 1 } },
+      repo,
+    );
+    await call(
+      "Agent",
+      agentParams({ isolation: "worktree", run_in_background: true }),
+    );
+    await until(() => notices.length === 1);
+    const worktree = /Worktree: (\S+)/.exec(notices[0]?.content ?? "")?.[1];
+    expect(worktree && existsSync(worktree)).toBe(true);
+
+    await call(
+      "Agent",
+      agentParams({ prompt: "slow", run_in_background: true }),
+    );
+    const resumed = await call("SendMessage", { to: "agent-1", message: "x" });
+    expect(resumed.details.status).toBe("queued");
+    await killAll();
+    await until(() => notices.length === 3);
+    expect(worktree && existsSync(worktree)).toBe(true);
   });
 
   test("ids are forgotten at shutdown and the session directory is removed", async () => {
