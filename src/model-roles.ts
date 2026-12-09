@@ -25,7 +25,6 @@ export interface ResolvedModel {
   error?: string;
 }
 
-/** Next list index per role. One map lives per session, so rotation is per session. */
 export type RoleRotation = Map<ModelRole, number>;
 
 const ROLE_ALIASES: Record<string, ModelRole> = {
@@ -130,21 +129,21 @@ export function loadCompatConfig(): {
   return parseCompatConfig(raw);
 }
 
-/** Reports config entries the model registry cannot serve, one line per problem. */
 export function registryProblems(
   ctx: ExtensionContext,
   config: CompatConfig,
 ): string[] {
   if (!config.models) return [];
   const all = ctx.modelRegistry.getAll() as Model<never>[];
+  const available = ctx.modelRegistry.getAvailable() as Model<never>[];
   const problems: string[] = [];
-  for (const [role, specs] of Object.entries(config.models ?? {})) {
+  for (const [role, specs] of Object.entries(config.models)) {
     for (const spec of specs) {
       if (findModel(ctx, spec, all) === undefined)
         problems.push(
           `models.${role} lists ${spec}, which is not in the model registry.`,
         );
-      else if (findModel(ctx, spec) === undefined)
+      else if (findModel(ctx, spec, available) === undefined)
         problems.push(
           `models.${role} lists ${spec}, which has no API key or login. It is skipped until one is set.`,
         );
@@ -219,13 +218,16 @@ export function resolveModel(
   }
 
   const list = config.models?.[role] ?? [];
+  const available = ctx.modelRegistry.getAvailable() as Model<never>[];
   const start = rotation.get(role) ?? 0;
   const skipped: string[] = [];
   for (let step = 0; step < list.length; step++) {
     const index = (start + step) % list.length;
-    const model = findModel(ctx, list[index] ?? "");
+    const spec = list[index];
+    if (!spec) continue;
+    const model = findModel(ctx, spec, available);
     if (!model) {
-      skipped.push(list[index] ?? "");
+      skipped.push(spec);
       continue;
     }
     rotation.set(role, (index + 1) % list.length);

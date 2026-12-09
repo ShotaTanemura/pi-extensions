@@ -231,15 +231,6 @@ function detailsFor(
   };
 }
 
-// The child reports a bare model id, and nothing when it fails before a turn.
-// The launched spec names the vendor too.
-export function withLaunchedModel(
-  result: AgentRunResult,
-  model: string | undefined,
-): AgentRunResult {
-  return { ...result, model: model ?? result.model };
-}
-
 function notificationText(task: AgentTask): string {
   const agent = task.request.agent.name;
   const result = task.result;
@@ -278,8 +269,8 @@ export function registerAgent(pi: ExtensionAPI): void {
       task.sessionId !== currentSessionId
     )
       return;
-    if (!task.result) return;
-    const result = withLaunchedModel(task.result, task.request.model);
+    const result = task.result;
+    if (!result) return;
     try {
       pi.sendMessage(
         {
@@ -471,14 +462,11 @@ export function registerAgent(pi: ExtensionAPI): void {
         };
       }
 
-      const result = withLaunchedModel(
-        await runAgentProcess({
-          ...resolved.request,
-          signal,
-          timeoutMs: limits.timeoutMs,
-        }),
-        resolved.request.model,
-      );
+      const result = await runAgentProcess({
+        ...resolved.request,
+        signal,
+        timeoutMs: limits.timeoutMs,
+      });
       return {
         content: [
           {

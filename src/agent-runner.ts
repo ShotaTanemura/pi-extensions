@@ -206,7 +206,7 @@ export async function runAgentProcess(
   let turns = 0;
   let toolCalls = 0;
   let provider: string | undefined;
-  let model: string | undefined;
+  let model = request.model;
   let stderr = "";
   let stopReason: string | undefined;
   let errorMessage: string | undefined;
@@ -319,7 +319,9 @@ export async function runAgentProcess(
           turns++;
           provider =
             typeof message.provider === "string" ? message.provider : provider;
-          model = typeof message.model === "string" ? message.model : model;
+          model =
+            request.model ??
+            (typeof message.model === "string" ? message.model : model);
           stopReason =
             typeof message.stopReason === "string"
               ? message.stopReason

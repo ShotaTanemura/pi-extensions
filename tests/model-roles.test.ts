@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { emptyUsage } from "../src/agent-runner.ts";
-import { resultText, withLaunchedModel } from "../src/agent-tool.ts";
+import { resultText } from "../src/agent-tool.ts";
 import {
   backgroundLimits,
   type CompatConfig,
@@ -161,39 +161,17 @@ describe("model roles", () => {
     );
   });
 
-  test("reports the concrete model that ran, with its provider", () => {
-    const result = {
-      status: "completed" as const,
+  test("states the launched provider/model in the result text", () => {
+    const text = resultText("Explore", {
+      status: "completed",
       output: "ok",
       usage: emptyUsage(),
-      model: "gpt-5",
+      model: "openai/gpt-5",
       turns: 1,
       toolCalls: 0,
       durationMs: 5,
-    };
-    const ran = withLaunchedModel(result, "openai/gpt-5");
-    expect(resultText("Explore", ran)).toStartWith(
-      "Explore: completed (openai/gpt-5, 1 turns",
-    );
-    expect(
-      withLaunchedModel({ ...result, model: undefined }, undefined).model,
-    ).toBeUndefined();
-  });
-
-  test("keeps the child's id when no launch spec exists", () => {
-    const ran = withLaunchedModel(
-      {
-        status: "failed",
-        output: "",
-        usage: emptyUsage(),
-        model: "gpt-5",
-        turns: 0,
-        toolCalls: 0,
-        durationMs: 1,
-      },
-      undefined,
-    );
-    expect(ran.model).toBe("gpt-5");
+    });
+    expect(text).toStartWith("Explore: completed (openai/gpt-5, 1 turns");
   });
 
   test("accepts a model string or a list in the config", () => {
