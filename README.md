@@ -27,7 +27,8 @@ Code's plan mode.
   such as `codemode` and `tool_search`, are blocked. Subagents are restricted
   to `read`, `grep`, `find`, `ls`, and `Skill`, and `Agent` worktree isolation
   is blocked. The shell gate also rejects `$` expansions, brace expansion,
-  and backslash line continuations; put a literal `$` in single quotes.
+  backslash line continuations, and unquoted globs inside an option; put a
+  literal `$` in single quotes and quote option globs.
 - Background agents that were queued or running before you entered plan mode
   keep the tools they started with. Plan mode warns with the count; use
   `/agents` to cancel them.

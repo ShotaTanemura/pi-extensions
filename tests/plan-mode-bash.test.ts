@@ -249,6 +249,30 @@ describe("read-only bash commands", () => {
     expect(allowed("curl -s -w '%{http_code}' https://example.com")).toBe(true);
   });
 
+  test("blocks curl write-out format files and option globs", () => {
+    const blocked = [
+      "curl -w @fmt https://example.com",
+      "curl --write-out @fmt https://example.com",
+      "curl --write-out=@fmt https://example.com",
+      "curl -sw @fmt https://example.com",
+      "curl -w@fmt https://example.com",
+      "find . -dele?e",
+      "sort -[o] victim input",
+    ];
+    for (const command of blocked) {
+      expect(allowed(command)).toBe(false);
+    }
+    const permitted = [
+      "ls -la *.ts",
+      "find . -name '*.ts'",
+      "grep -rn foo src/*",
+      "[ -f package.json ]",
+    ];
+    for (const command of permitted) {
+      expect(allowed(command)).toBe(true);
+    }
+  });
+
   test("blocks git stash write options like other git inspection", () => {
     expect(allowed("git stash show --output=out.txt")).toBe(false);
     expect(allowed("git stash list --output out.txt")).toBe(false);

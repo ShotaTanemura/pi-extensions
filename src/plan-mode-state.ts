@@ -106,6 +106,13 @@ export function planModeChildTools(tools: string[]): string[] {
   );
 }
 
+export function isPlanModeChildToolSet(tools: string[] | undefined): boolean {
+  return (
+    tools !== undefined &&
+    tools.every((name) => PLAN_MODE_CHILD_TOOLS.has(name))
+  );
+}
+
 function isContextEntry(entry: SessionEntryLike): boolean {
   return (
     entry.type === "custom_message" && entry.customType === PLAN_CONTEXT_ENTRY

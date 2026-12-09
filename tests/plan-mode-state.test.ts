@@ -6,6 +6,7 @@ import { Type } from "typebox";
 import {
   EXIT_PLAN_MODE_TOOL,
   isPlanModeActive,
+  isPlanModeChildToolSet,
   isPlanModeToolAllowed,
   needsPlanOffMessage,
   normalModeTools,
@@ -141,6 +142,13 @@ describe("plan mode state", () => {
         "read",
       ]),
     ).toEqual(["read", "Skill", "grep"]);
+  });
+
+  test("recognizes a plan-restricted subagent tool set", () => {
+    expect(isPlanModeChildToolSet(["read", "grep"])).toBe(true);
+    expect(isPlanModeChildToolSet([])).toBe(true);
+    expect(isPlanModeChildToolSet(["read", "write"])).toBe(false);
+    expect(isPlanModeChildToolSet(undefined)).toBe(false);
   });
 
   test("tracks the active flag", () => {

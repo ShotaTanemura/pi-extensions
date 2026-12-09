@@ -22,6 +22,7 @@ import { AgentScheduler, type AgentTask } from "./agent-scheduler.ts";
 import { backgroundLimits, modelSpec, resolveModel } from "./model-roles.ts";
 import {
   isPlanModeActive,
+  isPlanModeChildToolSet,
   planModeChildTools,
   setBackgroundAgentCounter,
 } from "./plan-mode-state.ts";
@@ -294,7 +295,12 @@ export function registerAgent(pi: ExtensionAPI): void {
     run: runAgentProcess,
     onComplete: notifyCompletion,
   });
-  setBackgroundAgentCounter(() => scheduler.liveCount());
+  setBackgroundAgentCounter(
+    () =>
+      scheduler
+        .liveTasks()
+        .filter(({ request }) => !isPlanModeChildToolSet(request.tools)).length,
+  );
 
   pi.on("session_start", async (_event, ctx) => {
     scheduler.killAll();
@@ -535,11 +541,7 @@ export function registerAgent(pi: ExtensionAPI): void {
   pi.registerCommand("agents", {
     description: "List or cancel background subagents",
     handler: async (_args, ctx) => {
-      const tasks = scheduler
-        .list()
-        .filter(
-          (task) => task.status === "queued" || task.status === "running",
-        );
+      const tasks = scheduler.liveTasks();
       if (tasks.length === 0) {
         ctx.ui.notify("No background agents are running.", "info");
         return;

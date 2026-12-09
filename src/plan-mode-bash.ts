@@ -356,6 +356,17 @@ function splitCommand(command: string): { segments: string[]; error?: string } {
     const error = expansionError(command, index);
     if (error) return { segments: [], error };
 
+    if (
+      (char === "*" || char === "?" || char === "[") &&
+      /(?:^|\s)-\S*$/.test(segment)
+    ) {
+      return {
+        segments: [],
+        error:
+          "an unquoted glob in an option can expand to a different option; quote it",
+      };
+    }
+
     if (char === "{" && startsBraceExpansion(command, index)) {
       return {
         segments: [],
@@ -825,8 +836,15 @@ function curlWriteFlag(arg: string): string | undefined {
 function checkCurl(args: string[]): BashVerdict {
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? "";
-    if (arg.includes("%output{")) {
-      return deny("curl --write-out %output{} writes files");
+    if (
+      arg.includes("%output{") ||
+      /^(?:--write-out=|-[^-]*w)@/.test(arg) ||
+      (/^(?:--write-out|-[^-]*w)$/.test(args[index - 1] ?? "") &&
+        arg.startsWith("@"))
+    ) {
+      return deny(
+        "curl --write-out can write files (%output{} or an @format file)",
+      );
     }
     const writeFlag = curlWriteFlag(arg);
     if (writeFlag) {
