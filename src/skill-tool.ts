@@ -116,8 +116,9 @@ export function registerSkillTool(pi: ExtensionAPI): void {
       const entries = listSkills(pi);
       const resolution = resolveSkillEntry(entries, params.skill);
       if (!resolution.entry) {
-        const modelCandidates = resolution.candidates?.filter(
-          (entry) => !isHiddenFromModel(entry),
+        const visible = entries.filter((entry) => !isHiddenFromModel(entry));
+        const modelCandidates = resolution.candidates?.filter((entry) =>
+          visible.includes(entry),
         );
         const candidates = modelCandidates?.length
           ? `\nCandidates: ${modelCandidates
@@ -128,7 +129,6 @@ export function registerSkillTool(pi: ExtensionAPI): void {
               )
               .join(", ")}`
           : "";
-        const visible = entries.filter((entry) => !isHiddenFromModel(entry));
         const available =
           visible.length > 0
             ? `\nAvailable skills: ${sanitizeInline(formatSkillNames(visible), 4000)}`
