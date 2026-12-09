@@ -39,11 +39,17 @@ function fakePi() {
   return {
     active: () => active,
     emit: async (name: string, event: unknown = {}) => {
-      for (const handler of handlers.get(name) ?? [])
-        await handler(event, {
+      let current = event;
+      for (const handler of handlers.get(name) ?? []) {
+        const result = await handler(current, {
           cwd: "/work",
           sessionManager: { getBranch: () => [], getSessionId: () => "s" },
         });
+        const transformed = result as
+          { action?: string; text?: string } | undefined;
+        if (name === "input" && transformed?.action === "transform")
+          current = { ...(current as object), text: transformed.text };
+      }
     },
     resetTools: (names: string[]) => {
       active = names;
@@ -105,10 +111,19 @@ describe("lazy tool activation", () => {
     expect(pi.active()).toEqual(["read", "bash"]);
   });
 
-  test("a skill command sent by an extension activates them", async () => {
+  test("a skill command sent by an extension does not", async () => {
     const pi = fakePi();
     await pi.emit("input", { text: "/skill:grilling", source: "extension" });
-    expect(hasClaudeTools(pi.active())).toBe(true);
+    expect(pi.active()).toEqual(["read", "bash"]);
+  });
+
+  test("a newline after the name is part of the name, as in pi", async () => {
+    const pi = fakePi();
+    await pi.emit("input", {
+      text: "/skill:grilling\nplan",
+      source: "interactive",
+    });
+    expect(pi.active()).toEqual(["read", "bash"]);
   });
 
   test("a read through an @ prefix of a skill file activates them", async () => {

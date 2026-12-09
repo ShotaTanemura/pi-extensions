@@ -6,26 +6,12 @@ import {
   isToolCallEventType,
 } from "@earendil-works/pi-coding-agent";
 
-import { rewriteSkillAlias } from "./input-aliases.ts";
-import { skillEntryFromCommand } from "./skill-registry.ts";
+import { listSkills } from "./skill-tool.ts";
 
 const LAZY_TOOLS = ["Skill", "AskUserQuestion", "Agent", "TodoWrite"] as const;
 
-function skillFiles(pi: ExtensionAPI): string[] {
-  return pi
-    .getCommands()
-    .filter((command) => command.source === "skill")
-    .map(
-      (command) =>
-        skillEntryFromCommand({
-          name: command.name,
-          sourceInfo: { path: command.sourceInfo.path },
-        }).filePath,
-    );
-}
-
 function isSkillCommand(pi: ExtensionAPI, text: string): boolean {
-  const name = /^\/(skill:\S+)/.exec(text)?.[1];
+  const name = /^\/(skill:[^ ]*)/.exec(text)?.[1];
   return (
     name !== undefined &&
     pi.getCommands().some((c) => c.source === "skill" && c.name === name)
@@ -35,8 +21,8 @@ function isSkillCommand(pi: ExtensionAPI, text: string): boolean {
 export function registerLazyActivation(pi: ExtensionAPI): void {
   let activated = false;
 
-  // Idempotent and rebuilt from the live set, because /tree restores the tool
-  // set recorded on the target branch.
+  // Rebuilt from the live set because /tree restores the tool set recorded on
+  // the target branch.
   function ensureActive(): void {
     activated = true;
     const active = pi.getActiveTools();
@@ -56,11 +42,8 @@ export function registerLazyActivation(pi: ExtensionAPI): void {
   pi.on("session_compact", reapply);
 
   pi.on("input", (event) => {
-    const text =
-      event.source === "extension"
-        ? event.text
-        : (rewriteSkillAlias(event.text) ?? event.text);
-    if (isSkillCommand(pi, text)) ensureActive();
+    if (event.source === "extension") return;
+    if (isSkillCommand(pi, event.text)) ensureActive();
   });
 
   pi.on("tool_call", (event, ctx) => {
@@ -69,6 +52,7 @@ export function registerLazyActivation(pi: ExtensionAPI): void {
     const path = event.input.path
       .replace(/^@/, "")
       .replace(/^~(?=\/|$)/, homedir());
-    if (skillFiles(pi).includes(resolve(ctx.cwd, path))) ensureActive();
+    if (listSkills(pi).some((s) => s.filePath === resolve(ctx.cwd, path)))
+      ensureActive();
   });
 }

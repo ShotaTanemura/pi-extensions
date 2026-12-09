@@ -14,7 +14,6 @@ export default function claudeCompat(pi: ExtensionAPI): void {
   registerAskUserQuestion(pi);
   registerAgent(pi);
   registerTodoWrite(pi);
-  registerLazyActivation(pi);
 
   pi.on("input", async (event) => {
     if (event.source === "extension") return;
@@ -22,4 +21,7 @@ export default function claudeCompat(pi: ExtensionAPI): void {
     if (!rewritten) return;
     return { action: "transform", text: rewritten };
   });
+
+  // After the alias handler, so it sees the rewritten /skill: text.
+  registerLazyActivation(pi);
 }

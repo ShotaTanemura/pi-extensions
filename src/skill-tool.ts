@@ -55,7 +55,7 @@ function readBounded(
   }
 }
 
-function listSkills(pi: ExtensionAPI): SkillEntry[] {
+export function listSkills(pi: ExtensionAPI): SkillEntry[] {
   return pi
     .getCommands()
     .filter((command) => command.source === "skill")
