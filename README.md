@@ -142,8 +142,11 @@ The tool result, the background completion notice, and `/agents` show the
 `provider/model` that each child was launched with, so a panel's spread is
 visible. Pi checks the config at session start and warns about invalid JSON,
 unknown role keys, entries that are not `provider/model`, entries missing from
-the model registry, and entries with no credentials. The old keys `judgment` and
-`explorer` are now `judge` and `scout`. A config that still uses them is ignored and the warning names the new key.
+the model registry, and entries with no credentials.
+
+The old keys `judgment` and `explorer` still work as `judge` and `scout`, and
+the warning asks you to rename them. If both an old key and its new key are set,
+the new key wins.
 
 ## Nix and dotfiles integration
 

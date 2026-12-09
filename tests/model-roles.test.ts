@@ -199,13 +199,13 @@ describe("model roles", () => {
         },
       }),
     );
-    expect(config.models).toBeUndefined();
+    expect(config.models).toEqual({ judge: ["a/b"] });
     expect(problems).toEqual([
       "models.judge must be a provider/model string or a non-empty list of them.",
       'models.worker has "no-slash", which is not a provider/model id.',
       "models.scout must be a provider/model string or a non-empty list of them.",
       "models.opus is not a role. The roles are judge, worker, and scout.",
-      "models.judgment is now models.judge.",
+      "models.judgment is now models.judge. It still applies, unless models.judge is also set.",
     ]);
     expect(parseCompatConfig("{").problems[0]).toStartWith(
       "claude-compat.json is not valid JSON",
@@ -213,6 +213,35 @@ describe("model roles", () => {
     expect(parseCompatConfig("[]").problems).toEqual([
       "claude-compat.json must contain a JSON object.",
     ]);
+  });
+
+  test("honors the old role keys unless the new key is set", () => {
+    const old = parseCompatConfig(
+      JSON.stringify({ models: { judgment: "a/b", explorer: ["c/d"] } }),
+    );
+    expect(old.config.models).toEqual({ judge: ["a/b"], scout: ["c/d"] });
+    expect(old.problems).toHaveLength(2);
+    const both = parseCompatConfig(
+      JSON.stringify({ models: { judgment: "a/b", judge: "e/f" } }),
+    );
+    expect(both.config.models).toEqual({ judge: ["e/f"] });
+  });
+
+  test("names the unavailable models when there is no active model to fall back to", () => {
+    const noParent = {
+      ...ctx,
+      model: undefined,
+    } as unknown as ExtensionContext;
+    expect(
+      resolveModel(
+        noParent,
+        "judge",
+        { models: { judge: ["missing/a"] } },
+        new Map<ModelRole, number>(),
+      ).error,
+    ).toBe(
+      "The judge models missing/a are unavailable and no active model can be used instead.",
+    );
   });
 
   test("validates config entries against the registry", () => {

@@ -89,18 +89,24 @@ export function parseCompatConfig(raw: string): {
     } else {
       const models: Partial<Record<ModelRole, string[]>> = {};
       for (const [role, entry] of Object.entries(entries)) {
-        if (!ROLE_NAMES.has(role as ModelRole)) {
-          const renamed = RENAMED_ROLES[role];
+        const renamed = RENAMED_ROLES[role];
+        const target = ROLE_NAMES.has(role as ModelRole)
+          ? (role as ModelRole)
+          : renamed;
+        if (!target) {
           problems.push(
-            renamed
-              ? `models.${role} is now models.${renamed}.`
-              : `models.${role} is not a role. The roles are judge, worker, and scout.`,
+            `models.${role} is not a role. The roles are judge, worker, and scout.`,
           );
           continue;
         }
+        if (renamed)
+          problems.push(
+            `models.${role} is now models.${renamed}. It still applies, unless models.${renamed} is also set.`,
+          );
         const list = parseModelList(role, entry);
         if (typeof list === "string") problems.push(list);
-        else models[role as ModelRole] = list;
+        else if (renamed) models[target] ??= list;
+        else models[target] = list;
       }
       if (Object.keys(models).length > 0) config.models = models;
     }
@@ -226,7 +232,8 @@ export function resolveModel(
   }
 
   const list = config.models?.[role] ?? [];
-  const available = ctx.modelRegistry.getAvailable() as Model<never>[];
+  const available =
+    list.length > 0 ? (ctx.modelRegistry.getAvailable() as Model<never>[]) : [];
   const start = rotation.get(role) ?? 0;
   const skipped: string[] = [];
   for (let step = 0; step < list.length; step++) {
@@ -248,6 +255,10 @@ export function resolveModel(
       : { model, role };
   }
 
+  if (list.length > 0 && !parent)
+    return {
+      error: `The ${role} models ${skipped.join(", ")} are unavailable and no active model can be used instead.`,
+    };
   if (!parent) return { error: `No model is available for the ${role} role.` };
   return list.length > 0
     ? {
