@@ -293,6 +293,7 @@ export function registerAgent(pi: ExtensionAPI): void {
 
   pi.registerTool({
     name: "Agent",
+    defaultActive: false,
     label: "Agent",
     description:
       "Delegate a task to a subagent that runs in the current working directory, or in an isolated git worktree when isolation is worktree. Use Explore for read-only fact finding, general-purpose for normal work. Background agents notify you when they finish.",

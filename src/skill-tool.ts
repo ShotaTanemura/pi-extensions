@@ -75,6 +75,7 @@ function listSkills(pi: ExtensionAPI): SkillEntry[] {
 export function registerSkillTool(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "Skill",
+    defaultActive: false,
     label: "Skill",
     description:
       "Load a named skill's SKILL.md instructions. Use this when a workflow asks you to call the Skill tool for a skill such as grilling or plugin:grilling.",

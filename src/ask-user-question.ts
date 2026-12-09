@@ -613,6 +613,7 @@ async function askWithCustomUI(
 export function registerAskUserQuestion(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "AskUserQuestion",
+    defaultActive: false,
     label: "Ask User Question",
     description:
       "Ask the user one to four questions with concrete options. Use this for frontier decisions that need a product or preference call. The user can pick an option or type a custom answer.",

@@ -147,6 +147,7 @@ export function registerTodoWrite(pi: ExtensionAPI): void {
 
   pi.registerTool({
     name: "TodoWrite",
+    defaultActive: false,
     label: "TodoWrite",
     description:
       "Replace the current todo list. Use this to open a playbook's steps before starting work and to keep status current as steps finish.",
