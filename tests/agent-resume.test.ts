@@ -19,6 +19,11 @@ echo "ARGS $*" >> "$FAKE_LOG"
 read -r line
 echo "STDIN $line" >> "$FAKE_LOG"
 case "$line" in *fail*) exit 1 ;; esac
+while [ $# -gt 0 ]; do
+  case "$1" in --session-dir) dir=$2 ;; --session-id) sid=$2 ;; esac
+  shift
+done
+: > "$dir/t_$sid.jsonl"
 case "$line" in *slow*) sleep 1 ;; esac
 echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}'
 `;
@@ -354,6 +359,18 @@ describe("agent ids and SendMessage", () => {
     const result = await call("SendMessage", { to: "agent-1", message: "hi" });
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toStartWith("Unknown agent: agent-1.");
+  });
+
+  test("an agent whose session file is gone cannot be resumed", async () => {
+    const { call, log } = setup();
+    await call("Agent", agentParams());
+    const sessionDir = argOf(log()[0], "--session-dir") ?? "";
+    rmSync(join(sessionDir, "t_agent-1.jsonl"));
+    const result = await call("SendMessage", { to: "agent-1", message: "hi" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toBe(
+      "Agent agent-1 has no session file left to resume.",
+    );
   });
 
   test("a resume takes trust from the current session, not the first run", async () => {

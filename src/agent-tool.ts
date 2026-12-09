@@ -300,6 +300,14 @@ function findAgent(
   return { error: `Unknown agent: ${shown}. Known agents: ${known}.` };
 }
 
+function hasSessionFile(sessionDir: string, id: string): boolean {
+  try {
+    return fs.readdirSync(sessionDir).some((f) => f.endsWith(`_${id}.jsonl`));
+  } catch {
+    return false;
+  }
+}
+
 function notificationText(task: AgentTask): string {
   const agent = task.request.agent.name;
   const result = task.result;
@@ -409,7 +417,7 @@ export function registerAgent(pi: ExtensionAPI): void {
     defaultActive: false,
     label: "Agent",
     description:
-      "Delegate a task to a subagent that runs in the current working directory, or in an isolated git worktree when isolation is worktree. Use Explore for read-only fact finding, general-purpose for normal work. Every agent that starts has an id for SendMessage. Background agents notify you when they finish.",
+      "Delegate a task to a subagent that runs in the current working directory, or in an isolated git worktree when isolation is worktree. Use Explore for read-only fact finding, general-purpose for normal work. The result of an agent that ran carries an agent id for SendMessage. Background agents notify you when they finish.",
     promptSnippet:
       "Delegate a task to a subagent, optionally in the background or an isolated worktree",
     promptGuidelines: [
@@ -548,10 +556,15 @@ export function registerAgent(pi: ExtensionAPI): void {
           signal,
           timeoutMs: limits.timeoutMs,
         });
+      } catch (error) {
+        records.delete(request.agentId);
+        throw error;
       } finally {
         record.running = false;
       }
-      if (!result.turns) records.delete(request.agentId);
+      const resumable = result.turns > 0;
+      if (!resumable) records.delete(request.agentId);
+      const agentId = resumable ? request.agentId : undefined;
       return {
         content: [
           {
@@ -561,7 +574,7 @@ export function registerAgent(pi: ExtensionAPI): void {
               result,
               resolved.note,
               request.worktree,
-              request.agentId,
+              agentId,
             ),
           },
         ],
@@ -570,7 +583,7 @@ export function registerAgent(pi: ExtensionAPI): void {
           "foreground",
           result,
           resolved.note,
-          request.agentId,
+          agentId,
           request.worktree,
         ),
         usage: result.usage,
@@ -655,10 +668,12 @@ export function registerAgent(pi: ExtensionAPI): void {
     executionMode: "sequential",
     exposure: "model-only",
 
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const fail = (error: string) =>
         failedResult(sanitizeInline(params.to, 200), error);
 
+      if (signal?.aborted)
+        return fail("SendMessage was cancelled before starting.");
       const found = findAgent(records, params.to);
       if ("error" in found) return fail(found.error);
       const { id, record } = found;
@@ -666,6 +681,10 @@ export function registerAgent(pi: ExtensionAPI): void {
         return fail(
           `Agent ${id} is still running. This runtime cannot deliver a message to a running agent. Wait for its completion notice, then send again.`,
         );
+      if (!hasSessionFile(record.request.sessionDir, id)) {
+        records.delete(id);
+        return fail(`Agent ${id} has no session file left to resume.`);
+      }
 
       const task = scheduler.enqueue(
         {

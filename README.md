@@ -120,9 +120,10 @@ Limits.
   `/new`, or exit drops them and removes the session files.
 - A resumed agent runs in the directory of its first run. If that was a
   worktree, the resume reuses it and a cancelled resume leaves it in place.
-- An agent whose first run produced no turn, because it was cancelled before it
-  started or failed early, has no session to resume. It is forgotten, and
-  `SendMessage` to its id returns an unknown-agent error.
+- An agent with nothing to resume is forgotten, and `SendMessage` to its id
+  returns an error. That covers a first run that produced no turn (cancelled
+  before it started, or failed early) and a session file that has since
+  disappeared from the temporary directory.
 - Children never get `SendMessage` or `Agent`, as in Claude Code, so agents
   cannot message each other.
 
