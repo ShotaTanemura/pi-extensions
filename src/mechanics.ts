@@ -11,7 +11,7 @@ export const MECHANICS = [
   {
     name: "Agent model",
     status: "partial",
-    note: "opus, sonnet and haiku map to one configured model each; other values must be provider/model ids",
+    note: "judge, worker and scout (aliases opus, sonnet, haiku) pick from a configured model list; other values must be provider/model ids",
   },
   { name: "Agent run_in_background", status: "full" },
   { name: "Agent isolation worktree", status: "full" },
@@ -51,8 +51,8 @@ export const MECHANICS = [
   { name: "plan mode", status: "missing" },
   {
     name: "model roles",
-    status: "partial",
-    note: "three fixed roles, one model each, no vendor lists or rotation",
+    status: "full",
+    note: "judge, worker and scout each map to an ordered provider/model list; spawns of one role rotate through it per session, skipping unavailable models",
   },
   { name: "hooks", status: "missing" },
   { name: "CLAUDE_PLUGIN_ROOT", status: "missing" },
