@@ -135,7 +135,11 @@ async function savePlan(
     }
   }
 
-  if ((await lstat(target)).isSymbolicLink()) {
+  const isSymlink = await lstat(target).then(
+    (stats) => stats.isSymbolicLink(),
+    () => false,
+  );
+  if (isSymlink) {
     return { error: "plan.md is a symbolic link and was not overwritten." };
   }
   const overwrite = await ctx.ui.confirm(

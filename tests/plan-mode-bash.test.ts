@@ -273,6 +273,35 @@ describe("read-only bash commands", () => {
     }
   });
 
+  test("blocks bypasses through comments, abbreviations, and listing flags", () => {
+    const blocked = [
+      "echo hi # '\nrm -rf build\n# '",
+      "git ls-remote --upload-pack='touch x' .",
+      "git ls-remote --exec=cmd .",
+      "sort --out=victim input",
+      "git diff --out=patch.diff",
+      "tail --fol=name file",
+      "curl --req POST https://example.com",
+      "curl --reque=POST https://example.com",
+      "git branch --sort=refname newbranch",
+      "git tag --format=x v1",
+    ];
+    for (const command of blocked) {
+      expect(allowed(command)).toBe(false);
+    }
+    const permitted = [
+      "echo hi # it's fine\nls",
+      "echo a#b",
+      "git branch --sort=refname",
+      "git tag --list --sort=refname",
+      "curl --request GET https://example.com",
+      "git log --first-parent",
+    ];
+    for (const command of permitted) {
+      expect(allowed(command)).toBe(true);
+    }
+  });
+
   test("blocks git stash write options like other git inspection", () => {
     expect(allowed("git stash show --output=out.txt")).toBe(false);
     expect(allowed("git stash list --output out.txt")).toBe(false);

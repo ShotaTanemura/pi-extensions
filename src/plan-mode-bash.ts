@@ -144,6 +144,8 @@ const GIT_WRITE_FLAGS = new Set([
   "--filters",
   "--open-files-in-pager",
   "--paginate",
+  "--upload-pack",
+  "--exec",
 ]);
 
 const GIT_TAG_WRITE_FLAGS = new Set([
@@ -353,6 +355,12 @@ function splitCommand(command: string): { segments: string[]; error?: string } {
       continue;
     }
 
+    if (char === "#" && /(?:^|\s)$/.test(segment)) {
+      const end = command.indexOf("\n", index);
+      index = end === -1 ? command.length : end;
+      continue;
+    }
+
     const error = expansionError(command, index);
     if (error) return { segments: [], error };
 
@@ -528,7 +536,8 @@ function shortFlagLetters(flags: Set<string>): string {
 function matchFlag(arg: string, flags: Set<string>): string | undefined {
   if (arg.startsWith("--")) {
     const name = arg.split("=", 1)[0] ?? arg;
-    return flags.has(name) ? name : undefined;
+    if (name.length < 3) return undefined;
+    return [...flags].find((flag) => flag.startsWith(name));
   }
   if (!/^-[^-]/.test(arg)) return undefined;
   const letters = shortFlagLetters(flags);
@@ -758,8 +767,6 @@ function checkGit(args: string[]): BashVerdict {
         "--merged",
         "--no-merged",
         "--points-at",
-        "--sort",
-        "--format",
         "--show-current",
       ].some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
     );
@@ -786,8 +793,6 @@ function checkGit(args: string[]): BashVerdict {
         "--merged",
         "--no-merged",
         "--points-at",
-        "--sort",
-        "--format",
       ].some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
     );
     return subArgs.length === 0 || listFlag
@@ -828,7 +833,7 @@ function checkFind(args: string[]): BashVerdict {
     : ALLOW;
 }
 
-// checkCurl validates a leading -X together with its method value.
+// A leading -X is exempt here because checkCurl validates it with its method.
 function curlWriteFlag(arg: string): string | undefined {
   return arg.startsWith("-X") ? undefined : matchFlag(arg, CURL_WRITE_FLAGS);
 }
@@ -850,7 +855,9 @@ function checkCurl(args: string[]): BashVerdict {
     if (writeFlag) {
       return deny(`curl ${writeFlag} can write files or send data`);
     }
-    if (arg === "-X" || arg === "--request") {
+    const longName = arg.startsWith("--") ? (arg.split("=", 1)[0] ?? arg) : "";
+    const isRequest = longName.length >= 5 && "--request".startsWith(longName);
+    if (arg === "-X" || (isRequest && !arg.includes("="))) {
       const method = (args[index + 1] ?? "").toUpperCase();
       if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
         return deny(`curl ${arg} ${method || "(missing)"} is not read-only`);
@@ -864,8 +871,8 @@ function checkCurl(args: string[]): BashVerdict {
         return deny(`curl ${arg} is not read-only`);
       }
     }
-    if (arg.startsWith("--request=")) {
-      const method = arg.slice("--request=".length).toUpperCase();
+    if (isRequest) {
+      const method = arg.slice(arg.indexOf("=") + 1).toUpperCase();
       if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
         return deny(`curl ${arg} is not read-only`);
       }
