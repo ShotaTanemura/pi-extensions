@@ -33,6 +33,11 @@ const ROLE_ALIASES: Record<string, ModelRole> = {
   haiku: "scout",
 };
 
+const RENAMED_ROLES: Record<string, ModelRole> = {
+  judgment: "judge",
+  explorer: "scout",
+};
+
 const ROLE_NAMES = new Set<ModelRole>(["judge", "worker", "scout"]);
 const MAX_CONFIG_BYTES = 64 * 1024;
 
@@ -85,8 +90,11 @@ export function parseCompatConfig(raw: string): {
       const models: Partial<Record<ModelRole, string[]>> = {};
       for (const [role, entry] of Object.entries(entries)) {
         if (!ROLE_NAMES.has(role as ModelRole)) {
+          const renamed = RENAMED_ROLES[role];
           problems.push(
-            `models.${role} is not a role. The roles are judge, worker, and scout.`,
+            renamed
+              ? `models.${role} is now models.${renamed}.`
+              : `models.${role} is not a role. The roles are judge, worker, and scout.`,
           );
           continue;
         }

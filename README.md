@@ -143,7 +143,7 @@ The tool result, the background completion notice, and `/agents` show the
 visible. Pi checks the config at session start and warns about invalid JSON,
 unknown role keys, entries that are not `provider/model`, entries missing from
 the model registry, and entries with no credentials. The old keys `judgment` and
-`explorer` are now `judge` and `scout`, and are reported as unknown roles.
+`explorer` are now `judge` and `scout`. A config that still uses them is ignored and the warning names the new key.
 
 ## Nix and dotfiles integration
 

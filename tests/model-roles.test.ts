@@ -205,7 +205,7 @@ describe("model roles", () => {
       'models.worker has "no-slash", which is not a provider/model id.',
       "models.scout must be a provider/model string or a non-empty list of them.",
       "models.opus is not a role. The roles are judge, worker, and scout.",
-      "models.judgment is not a role. The roles are judge, worker, and scout.",
+      "models.judgment is now models.judge.",
     ]);
     expect(parseCompatConfig("{").problems[0]).toStartWith(
       "claude-compat.json is not valid JSON",
