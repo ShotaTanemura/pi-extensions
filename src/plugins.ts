@@ -1,12 +1,22 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { isGitRoot } from "./agent-definitions.ts";
 import type { SkillEntry } from "./skill-registry.ts";
 
 export interface PluginRoot {
   name: string;
   dir: string;
+}
+
+export function isGitRoot(dir: string): boolean {
+  try {
+    return (
+      statSync(join(dir, ".git")).isDirectory() ||
+      statSync(join(dir, ".git")).isFile()
+    );
+  } catch {
+    return false;
+  }
 }
 
 function readPluginName(dir: string): string | undefined {
@@ -18,10 +28,7 @@ function readPluginName(dir: string): string | undefined {
       typeof manifest === "object" && manifest !== null && "name" in manifest
         ? manifest.name
         : undefined;
-    // resolveAgent splits a reference at its last colon, so such a name could never match.
-    return typeof name === "string" && name.trim() && !name.includes(":")
-      ? name.trim()
-      : undefined;
+    return typeof name === "string" && name.trim() ? name.trim() : undefined;
   } catch {
     return undefined;
   }

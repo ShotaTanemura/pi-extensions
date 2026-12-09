@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import claudeCompat from "../index.ts";
-import { contextForAgents, resolveAgent } from "../src/agent-definitions.ts";
+import {
+  agentNames,
+  contextForAgents,
+  resolveAgent,
+} from "../src/agent-definitions.ts";
 import { pluginRootsOf } from "../src/plugins.ts";
 import { skillEntryFromCommand } from "../src/skill-registry.ts";
 import { registerSkillTool } from "../src/skill-tool.ts";
@@ -86,6 +90,7 @@ describe("plugin agents", () => {
     expect(resolveAgent(agents, "helper")).toBe(prefixed);
     expect(resolveAgent(agents, "globex:helper")).toBeUndefined();
     expect(resolveAgent(agents, "Explore")?.source).toBe("builtin");
+    expect(agentNames(agents)).toEndWith("acme:helper");
   });
 
   test("a skill outside any plugin adds none", () => {
@@ -102,28 +107,6 @@ describe("plugin agents", () => {
       ).toEqual([]);
     } finally {
       rmSync(loose, { recursive: true, force: true });
-    }
-  });
-
-  test("a manifest name containing a colon is ignored", () => {
-    const odd = mkdtempSync(join(tmpdir(), "odd-"));
-    try {
-      mkdirSync(join(odd, ".claude-plugin"));
-      writeFileSync(
-        join(odd, ".claude-plugin", "plugin.json"),
-        JSON.stringify({ name: "org:tools" }),
-      );
-      expect(
-        pluginRootsOf([
-          {
-            name: "x",
-            filePath: join(odd, "skills/x/SKILL.md"),
-            baseDir: join(odd, "skills/x"),
-          },
-        ]),
-      ).toEqual([]);
-    } finally {
-      rmSync(odd, { recursive: true, force: true });
     }
   });
 });

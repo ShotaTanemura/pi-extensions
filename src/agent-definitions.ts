@@ -8,7 +8,7 @@ import {
   parseFrontmatter,
 } from "@earendil-works/pi-coding-agent";
 
-import type { PluginRoot } from "./plugins.ts";
+import { isGitRoot, type PluginRoot } from "./plugins.ts";
 import { sanitizeInline } from "./sanitize.ts";
 
 type AgentSource = "builtin" | "user" | "project";
@@ -139,17 +139,6 @@ function isDirectory(path: string): boolean {
   }
 }
 
-export function isGitRoot(dir: string): boolean {
-  try {
-    return (
-      statSync(join(dir, ".git")).isDirectory() ||
-      statSync(join(dir, ".git")).isFile()
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function findNearestProjectAgentsDir(cwd: string): string | undefined {
   let current = cwd;
   for (;;) {
@@ -228,7 +217,11 @@ export function resolveAgent(
 }
 
 export function agentNames(agents: AgentDefinition[]): string {
-  return agents.map((agent) => agent.name).join(", ");
+  return agents
+    .map((agent) =>
+      agent.plugin ? `${agent.plugin}:${agent.name}` : agent.name,
+    )
+    .join(", ");
 }
 
 export function contextForAgents(

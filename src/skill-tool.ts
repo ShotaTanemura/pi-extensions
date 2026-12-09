@@ -124,9 +124,10 @@ export function registerSkillTool(pi: ExtensionAPI): void {
               )
               .join(", ")}`
           : "";
+        const visible = entries.filter((entry) => !isHiddenFromModel(entry));
         const available =
-          entries.length > 0
-            ? `\nAvailable skills: ${sanitizeInline(formatSkillNames(entries.filter((entry) => !isHiddenFromModel(entry))), 4000)}`
+          visible.length > 0
+            ? `\nAvailable skills: ${sanitizeInline(formatSkillNames(visible), 4000)}`
             : "";
         return {
           content: [
@@ -166,11 +167,12 @@ export function registerSkillTool(pi: ExtensionAPI): void {
 
       const parsedContent = parseSkillContent(bounded.raw, entry.description);
       if (parsedContent.disableModelInvocation) {
+        const name = sanitizeInline(entry.name, 200);
         return {
           content: [
             {
               type: "text",
-              text: `Skill ${sanitizeInline(entry.name, 200)} can only be started by the user with /skill:${sanitizeInline(entry.name, 200)}.`,
+              text: `Skill ${name} can only be started by the user with /skill:${name}.`,
             },
           ],
           details: undefined,
