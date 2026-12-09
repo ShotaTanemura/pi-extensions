@@ -118,7 +118,7 @@ describe("Skill tool flags", () => {
     expect(result.content[0]?.text).toEndWith("Open body.\n\ntopic x");
   });
 
-  test("accepts argument-hint without error", async () => {
+  test("loads a skill that sets argument-hint without args", async () => {
     const result = await loadSkillTool()({ skill: "open" });
     expect(result.content[0]?.text).toEndWith("Open body.");
   });

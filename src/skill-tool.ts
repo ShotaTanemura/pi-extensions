@@ -99,6 +99,7 @@ export function registerSkillTool(pi: ExtensionAPI): void {
     promptGuidelines: [
       "Use Skill when a workflow tells you to load a skill by name, including namespaced names like plugin:grilling.",
       "After Skill loads a skill, read any relative files it names from the returned base directory.",
+      "Pass args when the skill takes input. They are appended after the skill's instructions.",
     ],
     parameters: SkillParams,
     executionMode: "sequential",
@@ -115,8 +116,11 @@ export function registerSkillTool(pi: ExtensionAPI): void {
       const entries = listSkills(pi);
       const resolution = resolveSkillEntry(entries, params.skill);
       if (!resolution.entry) {
-        const candidates = resolution.candidates?.length
-          ? `\nCandidates: ${resolution.candidates
+        const modelCandidates = resolution.candidates?.filter(
+          (entry) => !isHiddenFromModel(entry),
+        );
+        const candidates = modelCandidates?.length
+          ? `\nCandidates: ${modelCandidates
               .slice(0, 10)
               .map(
                 (entry) =>
