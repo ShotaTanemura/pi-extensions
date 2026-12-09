@@ -234,8 +234,12 @@ export function resolveModel(
   }
 
   const list = config.models?.[role] ?? [];
-  const available =
-    list.length > 0 ? (ctx.modelRegistry.getAvailable() as Model<never>[]) : [];
+  if (list.length === 0)
+    return parent
+      ? { model: parent, role }
+      : { error: `No model is available for the ${role} role.` };
+
+  const available = ctx.modelRegistry.getAvailable() as Model<never>[];
   const start = rotation.get(role) ?? 0;
   const skipped: string[] = [];
   for (let step = 0; step < list.length; step++) {
@@ -257,18 +261,15 @@ export function resolveModel(
       : { model, role };
   }
 
-  if (list.length > 0 && !parent)
-    return {
-      error: `The ${role} models ${skipped.join(", ")} are unavailable and no active model can be used instead.`,
-    };
-  if (!parent) return { error: `No model is available for the ${role} role.` };
-  return list.length > 0
+  return parent
     ? {
         model: parent,
         role,
         note: `${role} models ${skipped.join(", ")} are unavailable; using ${parent.provider}/${parent.id}.`,
       }
-    : { model: parent, role };
+    : {
+        error: `The ${role} models ${skipped.join(", ")} are unavailable and no active model can be used instead.`,
+      };
 }
 
 export function modelSpec(model: Model<never> | undefined): string | undefined {
