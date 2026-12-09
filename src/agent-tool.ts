@@ -338,9 +338,10 @@ export function registerAgent(pi: ExtensionAPI): void {
   const notifyCompletion = (task: AgentTask): void => {
     const record = records.get(task.id);
     if (record) record.running = false;
-    if (task.startedAt === undefined && !record?.resumed) {
+    if (!record?.resumed && !task.result?.turns) {
       records.delete(task.id);
-      if (task.request.worktree) removeAgentWorktree(task.request.worktree);
+      if (task.request.worktree && task.startedAt === undefined)
+        removeAgentWorktree(task.request.worktree);
     }
     if (shuttingDown) return;
     if (
@@ -408,7 +409,7 @@ export function registerAgent(pi: ExtensionAPI): void {
     defaultActive: false,
     label: "Agent",
     description:
-      "Delegate a task to a subagent that runs in the current working directory, or in an isolated git worktree when isolation is worktree. Use Explore for read-only fact finding, general-purpose for normal work. Every result carries an agent id for SendMessage. Background agents notify you when they finish.",
+      "Delegate a task to a subagent that runs in the current working directory, or in an isolated git worktree when isolation is worktree. Use Explore for read-only fact finding, general-purpose for normal work. Every agent that starts has an id for SendMessage. Background agents notify you when they finish.",
     promptSnippet:
       "Delegate a task to a subagent, optionally in the background or an isolated worktree",
     promptGuidelines: [
@@ -550,6 +551,7 @@ export function registerAgent(pi: ExtensionAPI): void {
       } finally {
         record.running = false;
       }
+      if (!result.turns) records.delete(request.agentId);
       return {
         content: [
           {
@@ -666,7 +668,12 @@ export function registerAgent(pi: ExtensionAPI): void {
         );
 
       const task = scheduler.enqueue(
-        { ...record.request, prompt: params.message },
+        {
+          ...record.request,
+          prompt: params.message,
+          thinkingLevel: ctx.thinkingLevel,
+          approve: ctx.isProjectTrusted(),
+        },
         ctx.sessionManager.getSessionId(),
       );
       if ("error" in task) return fail(task.error);

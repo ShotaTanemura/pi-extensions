@@ -106,8 +106,9 @@ background, like a background `Agent`, and its completion notice arrives the sam
 way. Each child persists its pi session under a temporary directory, keyed by
 the agent id, and a resume starts a new child on that session with the message
 as its prompt. The resumed agent keeps its definition, tool set, and the exact
-`provider/model` of its first run, so a role does not rotate again. It counts
-against the same concurrency limits.
+`provider/model` of its first run, so a role does not rotate again. Trust and
+thinking level come from the current session. It counts against the same
+concurrency limits.
 
 Limits.
 
@@ -119,6 +120,9 @@ Limits.
   `/new`, or exit drops them and removes the session files.
 - A resumed agent runs in the directory of its first run. If that was a
   worktree, the resume reuses it and a cancelled resume leaves it in place.
+- An agent whose first run produced no turn, because it was cancelled before it
+  started or failed early, has no session to resume. It is forgotten, and
+  `SendMessage` to its id returns an unknown-agent error.
 - Children never get `SendMessage` or `Agent`, as in Claude Code, so agents
   cannot message each other.
 

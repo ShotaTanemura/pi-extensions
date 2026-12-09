@@ -18,6 +18,7 @@ const FAKE_PI = `#!/bin/sh
 echo "ARGS $*" >> "$FAKE_LOG"
 read -r line
 echo "STDIN $line" >> "$FAKE_LOG"
+case "$line" in *fail*) exit 1 ;; esac
 case "$line" in *slow*) sleep 1 ;; esac
 echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}'
 `;
@@ -67,6 +68,7 @@ type Execute = (
 }>;
 
 function setup(config: object = {}, cwd = root) {
+  const state = { trusted: false };
   writeFileSync(
     join(root, "agent", "claude-compat.json"),
     JSON.stringify({
@@ -106,7 +108,7 @@ function setup(config: object = {}, cwd = root) {
     cwd,
     thinkingLevel: "off",
     model: models[0],
-    isProjectTrusted: () => false,
+    isProjectTrusted: () => state.trusted,
     modelRegistry: { getAvailable: () => models, getAll: () => models },
     sessionManager: { getSessionId: () => "s" },
   };
@@ -117,6 +119,7 @@ function setup(config: object = {}, cwd = root) {
   };
   return {
     tools,
+    state,
     notices,
     call,
     shutdown: () => handlers.get("session_shutdown")?.(),
@@ -342,6 +345,27 @@ describe("agent ids and SendMessage", () => {
     const result = await call("SendMessage", { to: "agent-2", message: "hi" });
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toStartWith("Unknown agent: agent-2.");
+  });
+
+  test("an agent whose first run produced no turn cannot be resumed", async () => {
+    const { call } = setup();
+    const first = await call("Agent", agentParams({ prompt: "fail" }));
+    expect(first.details.status).toBe("failed");
+    const result = await call("SendMessage", { to: "agent-1", message: "hi" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toStartWith("Unknown agent: agent-1.");
+  });
+
+  test("a resume takes trust from the current session, not the first run", async () => {
+    const { call, state, log, notices } = setup();
+    await call("Agent", agentParams());
+    state.trusted = true;
+    await call("SendMessage", { to: "agent-1", message: "again" });
+    await until(() => notices.length === 1);
+    const argv = log().filter((line) => line.startsWith("ARGS"));
+    expect(argv[0]).toContain("--no-approve");
+    expect(argv[1]).toContain("--approve");
+    expect(argv[1]).not.toContain("--no-approve");
   });
 
   test("ids are forgotten at shutdown and the session directory is removed", async () => {
