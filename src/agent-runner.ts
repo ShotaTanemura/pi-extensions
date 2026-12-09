@@ -15,6 +15,13 @@ const MAX_OUTPUT_LINES = 2000;
 const MAX_STDERR_BYTES = 8 * 1024;
 const MAX_LINE_BYTES = 4 * 1024 * 1024;
 
+export const CHILD_EXCLUDED_TOOLS: string[] = [
+  "AskUserQuestion",
+  "TodoWrite",
+  "Agent",
+  "SendMessage",
+];
+
 export interface AgentRunRequest {
   agentId: string;
   sessionDir: string;
@@ -97,7 +104,6 @@ function addUsage(total: Usage, raw: unknown): void {
 }
 
 export function buildAgentArgs(input: BuiltAgentArgs): string[] {
-  // --session-id opens the session if it exists and creates it otherwise, so a first run and a resume share this one argv.
   const args = [
     "--mode",
     "json",
@@ -113,7 +119,7 @@ export function buildAgentArgs(input: BuiltAgentArgs): string[] {
     args.push("--tools", input.tools.join(","));
   else if (input.tools && input.tools.length === 0) args.push("--no-tools");
   if (input.noMcp) args.push("--no-mcp");
-  args.push("--exclude-tools", "AskUserQuestion,TodoWrite,Agent,SendMessage");
+  args.push("--exclude-tools", CHILD_EXCLUDED_TOOLS.join(","));
   args.push(input.approve ? "--approve" : "--no-approve");
   if (input.promptPath) args.push("--append-system-prompt", input.promptPath);
   return args;

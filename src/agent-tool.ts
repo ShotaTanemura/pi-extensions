@@ -20,6 +20,7 @@ import {
 import {
   type AgentRunRequest,
   type AgentRunResult,
+  CHILD_EXCLUDED_TOOLS,
   runAgentProcess,
 } from "./agent-runner.ts";
 import { AgentScheduler, type AgentTask } from "./agent-scheduler.ts";
@@ -125,17 +126,29 @@ interface ResolvedRequest {
   worktreeRequested?: boolean | undefined;
 }
 
+function failedResult(agent: string, error: string) {
+  return {
+    content: [{ type: "text" as const, text: sanitizeInline(error, 4000) }],
+    details: {
+      agent,
+      mode: "background",
+      status: "failed",
+      turns: 0,
+      toolCalls: 0,
+      durationMs: 0,
+      error,
+    } satisfies AgentDetails,
+    isError: true,
+  };
+}
+
 export function childToolList(
   agent: AgentDefinition,
   activeTools: string[],
 ): string[] | undefined {
-  const excluded = new Set([
-    "AskUserQuestion",
-    "TodoWrite",
-    "Agent",
-    "SendMessage",
-  ]);
-  const parentTools = activeTools.filter((tool) => !excluded.has(tool));
+  const parentTools = activeTools.filter(
+    (tool) => !CHILD_EXCLUDED_TOOLS.includes(tool),
+  );
   return agent.tools ?? parentTools;
 }
 
@@ -496,19 +509,7 @@ export function registerAgent(pi: ExtensionAPI): void {
         );
         if ("error" in task) {
           if (request.worktree) removeAgentWorktree(request.worktree);
-          return {
-            content: [{ type: "text", text: task.error }],
-            details: {
-              agent: resolved.agent.name,
-              mode: "background",
-              status: "failed",
-              turns: 0,
-              toolCalls: 0,
-              durationMs: 0,
-              error: task.error,
-            } satisfies AgentDetails,
-            isError: true,
-          };
+          return failedResult(resolved.agent.name, task.error);
         }
         records.set(task.id, { request, running: true, resumed: false });
         const text = [
@@ -656,19 +657,8 @@ export function registerAgent(pi: ExtensionAPI): void {
     exposure: "model-only",
 
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const fail = (error: string) => ({
-        content: [{ type: "text" as const, text: sanitizeInline(error, 4000) }],
-        details: {
-          agent: sanitizeInline(params.to, 200),
-          mode: "background",
-          status: "failed",
-          turns: 0,
-          toolCalls: 0,
-          durationMs: 0,
-          error,
-        } satisfies AgentDetails,
-        isError: true,
-      });
+      const fail = (error: string) =>
+        failedResult(sanitizeInline(params.to, 200), error);
 
       const found = findAgent(records, params.to);
       if ("error" in found) return fail(found.error);
