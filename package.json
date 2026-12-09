@@ -2,7 +2,7 @@
   "name": "pi-claude-compat",
   "version": "0.1.0",
   "private": true,
-  "description": "Claude Code tool compatibility layer for Pi: Skill, AskUserQuestion, TodoWrite, and Agent.",
+  "description": "Claude Code tool compatibility layer for Pi: Skill, AskUserQuestion, TodoWrite, Agent, and plan mode.",
   "keywords": [
     "claude-code",
     "pi-extension",

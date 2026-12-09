@@ -82,11 +82,17 @@ describe("agent argv", () => {
       source: "builtin",
     };
     expect(
-      childToolList(agent, ["Agent", "TodoWrite", "AskUserQuestion"]),
+      childToolList(agent, ["Agent", "TodoWrite", "AskUserQuestion"], false),
     ).toEqual([]);
-    expect(childToolList(agent, ["read", "Agent"])).toEqual(["read"]);
+    expect(childToolList(agent, ["read", "Agent"], false)).toEqual(["read"]);
     expect(
-      childToolList({ ...agent, tools: ["read", "grep"] }, ["edit"]),
+      childToolList({ ...agent, tools: ["read", "grep"] }, ["edit"], false),
+    ).toEqual(["read", "grep"]);
+    expect(
+      childToolList(agent, ["read", "bash", "write", "Skill", "Agent"], true),
+    ).toEqual(["read", "Skill"]);
+    expect(
+      childToolList({ ...agent, tools: ["read", "write", "grep"] }, [], true),
     ).toEqual(["read", "grep"]);
   });
 });

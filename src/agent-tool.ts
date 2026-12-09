@@ -20,6 +20,12 @@ import {
 } from "./agent-runner.ts";
 import { AgentScheduler, type AgentTask } from "./agent-scheduler.ts";
 import { backgroundLimits, modelSpec, resolveModel } from "./model-roles.ts";
+import {
+  isPlanModeActive,
+  isPlanModeChildToolSet,
+  planModeChildTools,
+  setBackgroundAgentCounter,
+} from "./plan-mode-state.ts";
 import { sanitizeInline, sanitizeMultiline } from "./sanitize.ts";
 import {
   createAgentWorktree,
@@ -92,10 +98,12 @@ interface ResolvedRequest {
 export function childToolList(
   agent: AgentDefinition,
   activeTools: string[],
+  planMode: boolean,
 ): string[] | undefined {
   const excluded = new Set(["AskUserQuestion", "TodoWrite", "Agent"]);
   const parentTools = activeTools.filter((tool) => !excluded.has(tool));
-  return agent.tools ?? parentTools;
+  const tools = agent.tools ?? parentTools;
+  return planMode ? planModeChildTools(tools) : tools;
 }
 
 function formatUsage(usage: Usage | undefined): string {
@@ -169,7 +177,14 @@ function resolveRequest(
     };
   }
 
-  const tools = childToolList(agent, activeTools);
+  const tools = childToolList(agent, activeTools, isPlanModeActive());
+  const planModeNote =
+    isPlanModeActive() && tools && tools.length === 0
+      ? "Plan mode restricted this agent to read/grep/find/ls/Skill; none of its declared tools survive, so the child runs without tools."
+      : undefined;
+  const notes = [resolved.note, planModeNote].filter((note): note is string =>
+    Boolean(note),
+  );
 
   return {
     agent,
@@ -185,7 +200,7 @@ function resolveRequest(
       cwd: ctx.cwd,
       approve: ctx.isProjectTrusted(),
     },
-    note: resolved.note,
+    note: notes.length > 0 ? notes.join(" ") : undefined,
     worktreeRequested: params.isolation === "worktree",
   };
 }
@@ -280,6 +295,12 @@ export function registerAgent(pi: ExtensionAPI): void {
     run: runAgentProcess,
     onComplete: notifyCompletion,
   });
+  setBackgroundAgentCounter(
+    () =>
+      scheduler
+        .liveTasks()
+        .filter(({ request }) => !isPlanModeChildToolSet(request.tools)).length,
+  );
 
   pi.on("session_start", async (_event, ctx) => {
     scheduler.killAll();
@@ -520,11 +541,7 @@ export function registerAgent(pi: ExtensionAPI): void {
   pi.registerCommand("agents", {
     description: "List or cancel background subagents",
     handler: async (_args, ctx) => {
-      const tasks = scheduler
-        .list()
-        .filter(
-          (task) => task.status === "queued" || task.status === "running",
-        );
+      const tasks = scheduler.liveTasks();
       if (tasks.length === 0) {
         ctx.ui.notify("No background agents are running.", "info");
         return;

@@ -48,7 +48,7 @@ export class AgentScheduler {
     request: Omit<AgentRunRequest, "signal" | "timeoutMs">,
     sessionId?: string,
   ): AgentTask | { error: string } {
-    if (this.liveCount() >= this.options.maxTotal) {
+    if (this.liveTasks().length >= this.options.maxTotal) {
       return {
         error: `Too many subagents (${this.options.maxTotal}). Wait for a running agent to finish.`,
       };
@@ -71,12 +71,10 @@ export class AgentScheduler {
     return [...this.tasks.values()];
   }
 
-  private liveCount(): number {
-    let count = 0;
-    for (const task of this.tasks.values()) {
-      if (task.status === "queued" || task.status === "running") count++;
-    }
-    return count;
+  liveTasks(): AgentTask[] {
+    return this.list().filter(
+      (task) => task.status === "queued" || task.status === "running",
+    );
   }
 
   private finish(task: AgentTask, result: AgentRunResult): void {

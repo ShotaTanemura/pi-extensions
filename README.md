@@ -9,10 +9,47 @@ It provides the subset of Claude Code tools that personal skills such as
 - `AskUserQuestion`
 - `TodoWrite`
 - `Agent`
+- Plan mode with `ExitPlanMode`
 
 The package is intentionally provider-agnostic. It does not depend on Claude
 models. Role words such as `opus`, `sonnet`, and `haiku` are treated as
 configurable role aliases and default to the active Pi session model.
+
+## Plan mode
+
+Plan mode is a read-only research and approval mode borrowed from Claude
+Code's plan mode.
+
+- Start with `/plan`, the `Ctrl+Alt+P` shortcut, or the `--plan` flag.
+- Pi's own `write`, `edit`, and `powershell` tools are removed. `bash` is
+  restricted to a read-only allowlist. MCP and third-party tools stay active
+  only when they declare `readOnlyHint: true`; tools that reach other tools,
+  such as `codemode` and `tool_search`, are blocked. Subagents are restricted
+  to `read`, `grep`, `find`, `ls`, and `Skill`, and `Agent` worktree isolation
+  is blocked. The shell gate also rejects `$` expansions, brace expansion,
+  backslash line continuations, and unquoted globs inside an option; put a
+  literal `$` in single quotes and quote option globs.
+- Background agents that were queued or running before you entered plan mode
+  keep the tools they started with. Plan mode warns with the count; use
+  `/agents` to cancel them.
+- The agent researches the repository and must write a complete plan naming
+  the files that change, the order of work, the risks, and the proof.
+- The agent calls `ExitPlanMode` with the plan. You can approve it, approve
+  and save it as `plan.md`, edit it to request changes, or keep planning.
+- Approving restores the tools that were active before plan mode.
+
+Plan mode state is stored in the session and survives resume. The approved
+plan is not added to `plan.md` unless you choose that option. `/plan status`
+reports the current mode, and `/plan on` or `/plan off` set it explicitly.
+In print and JSON modes there is no approval UI, so `--plan` produces a
+read-only plan-only run and `ExitPlanMode` reports that approval is
+unavailable.
+
+This is a guardrail, not a sandbox. It removes Pi's file-writing tools and
+filters shell commands, but it does not sandbox repository-configured git
+commands or arbitrary code that an allowed command may run. Review the plan
+before approving it, and keep using Pi's normal project trust and permission
+settings for untrusted repositories.
 
 ## Agent
 
@@ -137,7 +174,8 @@ domain-modeling remain separate skill sources.
 
 Supported:
 
-- `Skill`, `AskUserQuestion`, `TodoWrite`, `Agent`.
+- `Skill`, `AskUserQuestion`, `TodoWrite`, `Agent`, and plan mode.
+- `/plan`, `Ctrl+Alt+P`, `--plan`, and `ExitPlanMode`.
 - `me-stack:` agent prefixes and `/me-grill` style command aliases.
 - `isolation: "worktree"` and bounded background agents.
 - Role words `opus`, `sonnet`, and `haiku` as provider-agnostic role aliases.
@@ -145,6 +183,8 @@ Supported:
 Not yet mapped:
 
 - Claude Code's `/simplify` command.
+- Claude Code's separate auto mode. Approving a plan restores the normal tool
+  set; it does not enable per-edit auto-approval.
 - `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, and `~/.claude/projects`
   assumptions in the later me-stack playbooks.
 - Claude-only agent frontmatter fields such as `background` are ignored.
