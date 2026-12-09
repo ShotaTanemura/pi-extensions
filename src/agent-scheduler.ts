@@ -71,7 +71,7 @@ export class AgentScheduler {
     return [...this.tasks.values()];
   }
 
-  private liveCount(): number {
+  liveCount(): number {
     let count = 0;
     for (const task of this.tasks.values()) {
       if (task.status === "queued" || task.status === "running") count++;

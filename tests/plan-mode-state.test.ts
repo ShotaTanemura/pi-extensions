@@ -188,6 +188,12 @@ describe("plan mode state", () => {
     });
   });
 
+  test("keeps an explicitly stored empty tool list", () => {
+    expect(readPlanMode([state(true, [])]).previousTools).toEqual([]);
+    expect(readPlanMode([state(true)]).previousTools).toBeUndefined();
+    expect(readPlanMode([state(true, [""])]).previousTools).toBeUndefined();
+  });
+
   test("ignores malformed state entries", () => {
     expect(
       readPlanMode([

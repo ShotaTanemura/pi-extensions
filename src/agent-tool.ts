@@ -20,7 +20,11 @@ import {
 } from "./agent-runner.ts";
 import { AgentScheduler, type AgentTask } from "./agent-scheduler.ts";
 import { backgroundLimits, modelSpec, resolveModel } from "./model-roles.ts";
-import { isPlanModeActive, planModeChildTools } from "./plan-mode-state.ts";
+import {
+  isPlanModeActive,
+  planModeChildTools,
+  setBackgroundAgentCounter,
+} from "./plan-mode-state.ts";
 import { sanitizeInline, sanitizeMultiline } from "./sanitize.ts";
 import {
   createAgentWorktree,
@@ -290,6 +294,7 @@ export function registerAgent(pi: ExtensionAPI): void {
     run: runAgentProcess,
     onComplete: notifyCompletion,
   });
+  setBackgroundAgentCounter(() => scheduler.liveCount());
 
   pi.on("session_start", async (_event, ctx) => {
     scheduler.killAll();

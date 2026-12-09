@@ -26,7 +26,11 @@ Code's plan mode.
   only when they declare `readOnlyHint: true`; tools that reach other tools,
   such as `codemode` and `tool_search`, are blocked. Subagents are restricted
   to `read`, `grep`, `find`, `ls`, and `Skill`, and `Agent` worktree isolation
-  is blocked.
+  is blocked. The shell gate also rejects `$` expansions, brace expansion,
+  and backslash line continuations; put a literal `$` in single quotes.
+- Background agents that were queued or running before you entered plan mode
+  keep the tools they started with. Plan mode warns with the count; use
+  `/agents` to cancel them.
 - The agent researches the repository and must write a complete plan naming
   the files that change, the order of work, the risks, and the proof.
 - The agent calls `ExitPlanMode` with the plan. You can approve it, approve

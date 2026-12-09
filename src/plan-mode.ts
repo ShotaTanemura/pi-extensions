@@ -5,8 +5,11 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
-import { Key, Text } from "@earendil-works/pi-tui";
+import {
+  getMarkdownTheme,
+  isToolCallEventType,
+} from "@earendil-works/pi-coding-agent";
+import { Container, Key, Markdown, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 import { checkReadOnlyBash } from "./plan-mode-bash.ts";
@@ -23,6 +26,7 @@ import {
   planModeTools,
   readPlanMode,
   setPlanModeActive,
+  unrestrictedBackgroundAgents,
 } from "./plan-mode-state.ts";
 import { sanitizeInline, sanitizeMultiline } from "./sanitize.ts";
 
@@ -56,7 +60,7 @@ You are in plan mode: a read-only research and planning mode. The user must appr
 
 You can:
 - Read and search with the active read-only tools, such as read, grep, find, and ls.
-- Run bash only for read-only commands. Writes, installs, git mutations, command substitution, and output redirection are blocked.
+- Run bash only for read-only commands. Writes, installs, git mutations, command substitution, output redirection, backslash line continuations, brace expansion, and any $ outside single quotes are blocked; put a literal $ in single quotes.
 - Use Agent for read-only exploration. Subagents are restricted to read/grep/find/ls/Skill.
 - Use AskUserQuestion for genuine product or preference decisions the repository cannot answer.
 - Use TodoWrite to track planning steps if useful.
@@ -98,6 +102,13 @@ function notifyMode(ctx: ExtensionContext, active: boolean): void {
       : "Plan mode off: previous tool access restored.",
     active ? "warning" : "info",
   );
+  const running = unrestrictedBackgroundAgents();
+  if (active && running > 0) {
+    ctx.ui.notify(
+      `${running} background agent${running === 1 ? "" : "s"} started before plan mode keep full tool access. Use /agents to cancel ${running === 1 ? "it" : "them"}.`,
+      "warning",
+    );
+  }
 }
 
 async function savePlan(
@@ -228,7 +239,12 @@ export function registerPlanMode(pi: ExtensionAPI): void {
         planContextSent = options.contextSent;
       }
     }
-    pi.setActiveTools(planModeTools(pi.getActiveTools(), pi.getAllTools()));
+    pi.setActiveTools(
+      planModeTools(
+        toolsBeforePlanMode ?? pi.getActiveTools(),
+        pi.getAllTools(),
+      ),
+    );
     if (options.persist && !wasActive) persist();
     if (!planContextSent) sendPlanContext();
     updateStatus(ctx);
@@ -445,17 +461,27 @@ export function registerPlanMode(pi: ExtensionAPI): void {
     },
 
     renderCall(args, theme) {
-      const plan = typeof args.plan === "string" ? args.plan : "";
+      const plan =
+        typeof args.plan === "string"
+          ? sanitizeMultiline(args.plan, 100_000).trim()
+          : "";
       const title = /^#\s+(.+)$/m.exec(plan)?.[1];
-      return new Text(
-        theme.fg("toolTitle", theme.bold("ExitPlanMode ")) +
-          theme.fg(
-            "accent",
-            sanitizeInline(title ?? `${plan.length} character plan`, 200),
-          ),
-        0,
-        0,
+      const container = new Container();
+      container.addChild(
+        new Text(
+          theme.fg("toolTitle", theme.bold("ExitPlanMode ")) +
+            theme.fg(
+              "accent",
+              sanitizeInline(title ?? `${plan.length} character plan`, 200),
+            ),
+          0,
+          0,
+        ),
       );
+      if (plan.length > 0) {
+        container.addChild(new Markdown(plan, 0, 0, getMarkdownTheme()));
+      }
+      return container;
     },
 
     renderResult(result, _options, theme) {
@@ -566,7 +592,7 @@ export function registerPlanMode(pi: ExtensionAPI): void {
       return;
     }
     if (isPlanModeActive()) {
-      toolsBeforePlanMode = snapshot.previousTools;
+      if (snapshot.previousTools) toolsBeforePlanMode = snapshot.previousTools;
       exitPlanMode(ctx, false);
       return;
     }

@@ -1,19 +1,30 @@
 import { describe, expect, test } from "bun:test";
 
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-  ToolInfo,
+import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  initTheme,
+  type ToolInfo,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { EXIT_PLAN_MODE_TOOL } from "../src/plan-mode-state.ts";
+import {
+  EXIT_PLAN_MODE_TOOL,
+  setBackgroundAgentCounter,
+} from "../src/plan-mode-state.ts";
 import { registerPlanMode } from "../src/plan-mode.ts";
 
 type Handler = (event: unknown, ctx: ExtensionContext) => unknown;
 type CommandHandler = (args: string, ctx: ExtensionContext) => Promise<void>;
 
 interface FakeTool {
+  renderCall: (
+    args: { plan: string },
+    theme: {
+      fg: (color: string, text: string) => string;
+      bold: (text: string) => string;
+    },
+  ) => { render: (width: number) => readonly string[] };
   execute: (
     id: string,
     params: { plan: string },
@@ -180,6 +191,7 @@ interface ContextOptions {
   hasUI?: boolean;
   selectChoice?: string;
   confirm?: boolean;
+  notices?: string[];
 }
 
 function makeContext(options: ContextOptions = {}): ExtensionContext {
@@ -191,7 +203,7 @@ function makeContext(options: ContextOptions = {}): ExtensionContext {
     sessionManager: { getBranch: () => branch },
     ui: {
       setStatus: () => {},
-      notify: () => {},
+      notify: (message: string) => options.notices?.push(message),
       select: async () =>
         options.selectChoice ?? "Approve and start implementing",
       editor: async () => undefined,
@@ -453,5 +465,100 @@ describe("plan mode orchestration", () => {
     expect(result.isError).toBeUndefined();
     expect(result.content?.[0]?.text).toContain("non-interactive");
     expect(pi.active).toContain(EXIT_PLAN_MODE_TOOL);
+  });
+
+  test("keeps an empty pre-plan tool set instead of restoring write tools", async () => {
+    const pi = new FakePi([]);
+    const ctx = makeContext({ branch: [stateEntry(true, []), contextEntry] });
+    registerPlanMode(pi as unknown as ExtensionAPI);
+
+    await pi.handler("session_start")(
+      { type: "session_start", reason: "resume" },
+      ctx,
+    );
+    await pi.command("plan")("off", ctx);
+
+    expect(pi.active).toEqual([]);
+  });
+
+  test("derives the plan tool set from the saved snapshot on resume", async () => {
+    const allTools = [
+      ...ALL_TOOLS,
+      toolInfo("mcp__docs__read", { readOnly: true }),
+      toolInfo("mcp__other__read", { readOnly: true }),
+    ];
+    const pi = new FakePi([...BASE_ACTIVE, "mcp__other__read"], allTools);
+    const ctx = makeContext({
+      branch: [
+        stateEntry(true, [...BASE_ACTIVE, "mcp__docs__read"]),
+        contextEntry,
+      ],
+    });
+    registerPlanMode(pi as unknown as ExtensionAPI);
+
+    await pi.handler("session_start")(
+      { type: "session_start", reason: "resume" },
+      ctx,
+    );
+
+    expect(pi.active).toContain("mcp__docs__read");
+    expect(pi.active).not.toContain("mcp__other__read");
+  });
+
+  test("keeps the captured tool set when navigating to an off branch", async () => {
+    const captured = [
+      "read",
+      "bash",
+      "grep",
+      "find",
+      "ls",
+      "Skill",
+      "AskUserQuestion",
+      "TodoWrite",
+      "Agent",
+      "mcp__fs__write",
+    ];
+    const allTools = [...ALL_TOOLS, toolInfo("mcp__fs__write")];
+    const pi = new FakePi(captured, allTools);
+    registerPlanMode(pi as unknown as ExtensionAPI);
+    await pi.command("plan")("on", makeContext());
+
+    await pi.handler("session_tree")(
+      { type: "session_tree" },
+      makeContext({ branch: [stateEntry(false)] }),
+    );
+
+    expect(pi.active).toEqual(captured);
+  });
+
+  test("shows the full plan in the approval review", () => {
+    const { pi } = setup();
+    const tool = pi.tool;
+    if (!tool) throw new Error("ExitPlanMode was not registered");
+    initTheme("dark", false);
+
+    const lines = tool
+      .renderCall(
+        { plan: "# Plan: ship it\n\n## Order of work\n1. edit `src/a.ts`" },
+        { fg: (_color, text) => text, bold: (text) => text },
+      )
+      .render(80)
+      .join("\n");
+
+    expect(lines).toContain("Order of work");
+    expect(lines).toContain("src/a.ts");
+  });
+
+  test("warns about background agents that predate plan mode", async () => {
+    const notices: string[] = [];
+    const { pi } = setup();
+    setBackgroundAgentCounter(() => 2);
+    try {
+      await pi.command("plan")("on", makeContext({ notices }));
+    } finally {
+      setBackgroundAgentCounter(() => 0);
+    }
+
+    expect(notices.some((n) => n.includes("2 background agents"))).toBe(true);
   });
 });

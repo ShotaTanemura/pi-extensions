@@ -47,6 +47,16 @@ export function setPlanModeActive(active: boolean): void {
   planModeActive = active;
 }
 
+let countLiveBackgroundAgents = (): number => 0;
+
+export function setBackgroundAgentCounter(counter: () => number): void {
+  countLiveBackgroundAgents = counter;
+}
+
+export function unrestrictedBackgroundAgents(): number {
+  return countLiveBackgroundAgents();
+}
+
 function uniqueToolNames(names: string[]): string[] {
   return [...new Set(names)];
 }
@@ -58,7 +68,9 @@ function parseToolList(value: unknown): string[] | undefined {
       (item): item is string => typeof item === "string" && item.length > 0,
     )
     .slice(0, 200);
-  return tools.length > 0 ? uniqueToolNames(tools) : undefined;
+  return tools.length > 0 || value.length === 0
+    ? uniqueToolNames(tools)
+    : undefined;
 }
 
 export function isPlanModeToolAllowed(
