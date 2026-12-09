@@ -48,8 +48,11 @@ directory with `.claude-plugin/plugin.json`. Pi has no plugin concept, so the
 plugin is found from its skills. For every skill Pi has loaded, by `pi install`,
 `-e` or `--skill`, the nearest ancestor directory with that manifest is a
 plugin root, and the manifest's `name` is the prefix. A plugin that ships no
-skills is not found. Plugin agents cannot shadow built-in, user, or project
-agents, and two plugins may each define an agent with the same name.
+skills is not found. A manifest name containing `:` is ignored. An unprefixed
+name resolves to a built-in, user, or project agent before a plugin agent, and
+`acme:name` resolves to the `acme` agent before any of them. Two plugins may
+each define an agent with the same name, and the unprefixed name then picks the
+first plugin Pi listed.
 
 ## Skill frontmatter
 

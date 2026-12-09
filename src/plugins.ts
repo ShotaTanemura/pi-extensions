@@ -1,6 +1,7 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { isGitRoot } from "./agent-definitions.ts";
 import type { SkillEntry } from "./skill-registry.ts";
 
 export interface PluginRoot {
@@ -17,29 +18,16 @@ function readPluginName(dir: string): string | undefined {
       typeof manifest === "object" && manifest !== null && "name" in manifest
         ? manifest.name
         : undefined;
-    return typeof name === "string" && name.trim() ? name.trim() : undefined;
+    // resolveAgent splits a reference at its last colon, so such a name could never match.
+    return typeof name === "string" && name.trim() && !name.includes(":")
+      ? name.trim()
+      : undefined;
   } catch {
     return undefined;
   }
 }
 
-function isGitRoot(dir: string): boolean {
-  try {
-    statSync(join(dir, ".git"));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Pi has no plugin concept, so a plugin root is inferred from where pi loaded
- * a skill: the nearest ancestor with `.claude-plugin/plugin.json`. This covers
- * `pi install`, `-e` and `--skill` alike, because pi reports each skill's path
- * whatever brought it in. The walk stops at a git root so a skill outside any
- * plugin does not adopt a manifest from a parent repository.
- */
-function findPluginRoot(skillFile: string): PluginRoot | undefined {
+function findPluginRootWithinRepo(skillFile: string): PluginRoot | undefined {
   let dir = dirname(skillFile);
   for (;;) {
     const name = readPluginName(dir);
@@ -53,7 +41,7 @@ function findPluginRoot(skillFile: string): PluginRoot | undefined {
 export function pluginRootsOf(skills: SkillEntry[]): PluginRoot[] {
   const roots = new Map<string, PluginRoot>();
   for (const skill of skills) {
-    const root = findPluginRoot(skill.filePath);
+    const root = findPluginRootWithinRepo(skill.filePath);
     if (root) roots.set(root.dir, root);
   }
   return [...roots.values()];

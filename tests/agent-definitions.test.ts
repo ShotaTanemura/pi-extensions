@@ -72,6 +72,13 @@ describe("agent definitions", () => {
     expect(resolveAgent([acme], "acme:missing")).toBeUndefined();
   });
 
+  test("a prefixed name finds its plugin's agent before a same-named user agent", () => {
+    const user = { ...builtin("reviewer"), source: "user" as const };
+    const acme = { ...builtin("reviewer"), plugin: "acme" };
+    expect(resolveAgent([user, acme], "acme:reviewer")).toBe(acme);
+    expect(resolveAgent([user, acme], "reviewer")).toBe(user);
+  });
+
   test("a prefix does not hide agents that belong to no plugin", () => {
     const agents = [builtin("Explore")];
     expect(resolveAgent(agents, "acme:Explore")?.name).toBe("Explore");

@@ -104,6 +104,28 @@ describe("plugin agents", () => {
       rmSync(loose, { recursive: true, force: true });
     }
   });
+
+  test("a manifest name containing a colon is ignored", () => {
+    const odd = mkdtempSync(join(tmpdir(), "odd-"));
+    try {
+      mkdirSync(join(odd, ".claude-plugin"));
+      writeFileSync(
+        join(odd, ".claude-plugin", "plugin.json"),
+        JSON.stringify({ name: "org:tools" }),
+      );
+      expect(
+        pluginRootsOf([
+          {
+            name: "x",
+            filePath: join(odd, "skills/x/SKILL.md"),
+            baseDir: join(odd, "skills/x"),
+          },
+        ]),
+      ).toEqual([]);
+    } finally {
+      rmSync(odd, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Skill tool flags", () => {

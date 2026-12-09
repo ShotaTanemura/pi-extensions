@@ -139,7 +139,7 @@ function isDirectory(path: string): boolean {
   }
 }
 
-function isGitRoot(dir: string): boolean {
+export function isGitRoot(dir: string): boolean {
   try {
     return (
       statSync(join(dir, ".git")).isDirectory() ||
@@ -162,6 +162,10 @@ export function findNearestProjectAgentsDir(cwd: string): string | undefined {
   }
 }
 
+function agentIdentity(agent: AgentDefinition): string {
+  return `${agent.plugin?.toLowerCase() ?? ""}:${agent.name.toLowerCase()}`;
+}
+
 export function mergeAgentDefinitions(
   builtins: AgentDefinition[],
   userAgents: AgentDefinition[],
@@ -169,14 +173,13 @@ export function mergeAgentDefinitions(
   pluginAgents: AgentDefinition[] = [],
 ): AgentDefinition[] {
   const merged = new Map<string, AgentDefinition>();
-  // Plugins share names such as "reviewer", so the plugin is part of the key.
   for (const agent of [
     ...builtins,
     ...userAgents,
     ...projectAgents,
     ...pluginAgents,
   ]) {
-    const key = `${agent.plugin?.toLowerCase() ?? ""}:${agent.name.toLowerCase()}`;
+    const key = agentIdentity(agent);
     if (!merged.has(key)) merged.set(key, agent);
   }
   return [...merged.values()];
@@ -214,12 +217,13 @@ export function resolveAgent(
   const normalized = normalizeAgentName(
     separator > 0 ? name.slice(separator + 1) : name,
   ).toLowerCase();
-  return agents.find(
-    (agent) =>
-      agent.name.toLowerCase() === normalized &&
-      (plugin === undefined ||
-        agent.plugin === undefined ||
-        agent.plugin.toLowerCase() === plugin),
+  const named = agents.filter(
+    (agent) => agent.name.toLowerCase() === normalized,
+  );
+  if (plugin === undefined) return named[0];
+  return (
+    named.find((agent) => agent.plugin?.toLowerCase() === plugin) ??
+    named.find((agent) => agent.plugin === undefined)
   );
 }
 
