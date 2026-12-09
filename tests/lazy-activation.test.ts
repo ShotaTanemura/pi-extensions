@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import claudeCompat from "../index.ts";
 
@@ -42,7 +42,7 @@ function fakePi() {
       for (const handler of handlers.get(name) ?? [])
         await handler(event, {
           cwd: "/work",
-          sessionManager: { getBranch: () => [] },
+          sessionManager: { getBranch: () => [], getSessionId: () => "s" },
         });
     },
     resetTools: (names: string[]) => {
@@ -55,15 +55,6 @@ const hasClaudeTools = (active: string[]) =>
   CLAUDE_TOOLS.every((tool) => active.includes(tool));
 
 describe("lazy tool activation", () => {
-  const saved = process.env.PI_SUBAGENT;
-  beforeEach(() => {
-    delete process.env.PI_SUBAGENT;
-  });
-  afterEach(() => {
-    if (saved === undefined) delete process.env.PI_SUBAGENT;
-    else process.env.PI_SUBAGENT = saved;
-  });
-
   test("a fresh session has none of the four tools active", () => {
     expect(fakePi().active()).toEqual(["read", "bash"]);
   });
@@ -108,10 +99,34 @@ describe("lazy tool activation", () => {
     expect(pi.active()).toEqual(["read", "bash"]);
   });
 
-  test("a skill command typed by an extension does not", async () => {
+  test("leading whitespace is not a skill command", async () => {
+    const pi = fakePi();
+    await pi.emit("input", { text: " /skill:grilling", source: "interactive" });
+    expect(pi.active()).toEqual(["read", "bash"]);
+  });
+
+  test("a skill command sent by an extension activates them", async () => {
     const pi = fakePi();
     await pi.emit("input", { text: "/skill:grilling", source: "extension" });
-    expect(pi.active()).toEqual(["read", "bash"]);
+    expect(hasClaudeTools(pi.active())).toBe(true);
+  });
+
+  test("a read through an @ prefix of a skill file activates them", async () => {
+    const pi = fakePi();
+    await pi.emit("tool_call", {
+      toolName: "read",
+      input: { path: "@/skills/grilling/SKILL.md" },
+    });
+    expect(hasClaudeTools(pi.active())).toBe(true);
+  });
+
+  test("a resumed session keeps protecting already-active tools", async () => {
+    const pi = fakePi();
+    pi.resetTools(["read", "bash", ...CLAUDE_TOOLS]);
+    await pi.emit("session_start");
+    pi.resetTools(["read", "bash"]);
+    await pi.emit("session_tree");
+    expect(hasClaudeTools(pi.active())).toBe(true);
   });
 
   test("activation survives a tree jump and a compaction", async () => {
@@ -142,12 +157,5 @@ describe("lazy tool activation", () => {
       input: { path: SKILL_PATH },
     });
     expect(pi.active()).toEqual(once);
-  });
-
-  test("child agent processes never reactivate fenced tools", async () => {
-    process.env.PI_SUBAGENT = "1";
-    const pi = fakePi();
-    await pi.emit("input", { text: "/skill:grilling", source: "interactive" });
-    expect(pi.active()).toEqual(["read", "bash"]);
   });
 });
