@@ -196,7 +196,7 @@ export function resolveAgent(
   agents: AgentDefinition[],
   name: string,
 ): AgentDefinition | undefined {
-  const separator = name.indexOf(":");
+  const separator = name.lastIndexOf(":");
   const plugin =
     separator > 0 ? name.slice(0, separator).trim().toLowerCase() : undefined;
   const normalized = normalizeAgentName(

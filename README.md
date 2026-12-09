@@ -22,10 +22,12 @@ Built-in agents:
 - `Explore` is read-only (`read`, `grep`, `find`, `ls`).
 - `general-purpose` inherits the parent's active tools.
 
-A `<plugin>:<name>` reference resolves by plugin name. `acme:reviewer` finds
-the agent `reviewer` that was loaded for the plugin `acme`. Agents that belong
-to no plugin, such as the built-ins, also match any prefix. Skills resolve the
-same way, with the prefix matched against the skill's source or directory.
+A `<plugin>:<name>` reference resolves by plugin name. An agent carries a
+`plugin` when `loadAgentsFromDir` is given one, and `acme:reviewer` then finds
+the `reviewer` loaded for `acme`. The built-in discovery paths below pass no
+plugin yet, so every agent they load matches any prefix, as the built-ins do.
+Skills resolve a prefix against the skill's source or directory, and use it to
+break ties between skills of the same name.
 
 User agents load from `~/.pi/agent/agents/*.md`. Project agents
 load from `.pi/agents/*.md` only when the project is trusted, and cannot
