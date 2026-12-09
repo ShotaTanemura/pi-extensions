@@ -22,8 +22,6 @@ function isSkillCommand(pi: ExtensionAPI, text: string): boolean {
 export function registerLazyActivation(pi: ExtensionAPI): void {
   let activated = false;
 
-  // Rebuilt from the live set because /tree restores the tool set recorded on
-  // the target branch.
   function ensureActive(): void {
     activated = true;
     const active = pi.getActiveTools();
