@@ -6,6 +6,7 @@ import {
   isToolCallEventType,
 } from "@earendil-works/pi-coding-agent";
 
+import { rewriteSkillAlias } from "./input-aliases.ts";
 import { listSkills } from "./skill-tool.ts";
 
 const LAZY_TOOLS = ["Skill", "AskUserQuestion", "Agent", "TodoWrite"] as const;
@@ -36,14 +37,15 @@ export function registerLazyActivation(pi: ExtensionAPI): void {
 
   // A reload or resume builds a new instance while the tools stay active.
   pi.on("session_start", () => {
-    activated = LAZY_TOOLS.every((tool) => pi.getActiveTools().includes(tool));
+    activated = LAZY_TOOLS.some((tool) => pi.getActiveTools().includes(tool));
   });
   pi.on("session_tree", reapply);
   pi.on("session_compact", reapply);
 
   pi.on("input", (event) => {
     if (event.source === "extension") return;
-    if (isSkillCommand(pi, event.text)) ensureActive();
+    if (isSkillCommand(pi, rewriteSkillAlias(event.text) ?? event.text))
+      ensureActive();
   });
 
   pi.on("tool_call", (event, ctx) => {
