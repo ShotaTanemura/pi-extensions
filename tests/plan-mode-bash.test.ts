@@ -187,6 +187,66 @@ describe("read-only bash commands", () => {
     expect(reason("echo $(rm)")).toContain("command substitution");
   });
 
+  test("blocks line continuations that Bash joins into one word", () => {
+    expect(allowed("sort -\\\no out input")).toBe(false);
+    expect(allowed("# note \\\nrm -rf x")).toBe(false);
+    expect(allowed('echo "a\\\nb"')).toBe(false);
+    expect(reason("sort -\\\no out input")).toContain("line continuation");
+  });
+
+  test("blocks expansions that hide arguments from the gate", () => {
+    const blocked = [
+      "sort -${PLAN_REVIEW_UNSET:-o} victim input",
+      "sort $'-o' victim input",
+      'echo "$HOME"',
+      "find . -type f -{delete,print}",
+      "echo {a,b}",
+      "echo {1..3}",
+    ];
+    for (const command of blocked) {
+      expect(allowed(command)).toBe(false);
+    }
+    expect(reason("echo $HOME")).toContain("expansion");
+    expect(reason("echo {a,b}")).toContain("brace expansion");
+  });
+
+  test("allows literals that look like expansions", () => {
+    const commands = [
+      "git log @{u}..HEAD",
+      "git show HEAD@{1}",
+      "grep 'x$' file",
+      "echo 'a{b,c}'",
+      'echo "a{b,c}"',
+      "echo \\$HOME",
+      "echo {}",
+    ];
+    for (const command of commands) {
+      expect(allowed(command)).toBe(true);
+    }
+  });
+
+  test("blocks write options hidden in short-option clusters", () => {
+    const blocked = [
+      "sort -ro victim input",
+      "curl -sLo out https://example.com",
+      "curl -sXPOST https://example.com",
+      "fd -Hx rm",
+    ];
+    for (const command of blocked) {
+      expect(allowed(command)).toBe(false);
+    }
+    expect(allowed("sort -rn file")).toBe(true);
+    expect(allowed("curl -sL https://example.com")).toBe(true);
+    expect(allowed("curl -XGET https://example.com")).toBe(true);
+    expect(allowed("curl -XPOST https://example.com")).toBe(false);
+  });
+
+  test("blocks git stash write options like other git inspection", () => {
+    expect(allowed("git stash show --output=out.txt")).toBe(false);
+    expect(allowed("git stash list --output out.txt")).toBe(false);
+    expect(allowed("git stash show -p")).toBe(true);
+  });
+
   test("allows safe output redirection only to null or descriptors", () => {
     expect(allowed("ls 2>/dev/null")).toBe(true);
     expect(allowed("ls >/dev/null")).toBe(true);

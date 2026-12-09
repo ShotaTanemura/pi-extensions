@@ -206,6 +206,7 @@ const DIFF_WRITE_FLAGS = new Set(["-o", "--output"]);
 const TREE_WRITE_FLAGS = new Set(["-o", "--output"]);
 
 const CURL_WRITE_FLAGS = new Set([
+  "-X",
   "-o",
   "--output",
   "-O",
@@ -250,7 +251,55 @@ function isSafeRedirect(remaining: string): number | undefined {
   return match ? match[0].length : undefined;
 }
 
+function expansionError(command: string, index: number): string | undefined {
+  const char = command[index];
+  if (char === "`" || (char === "$" && command[index + 1] === "(")) {
+    return "command substitution is not allowed in plan mode";
+  }
+  if (char === "$") {
+    return "variable and parameter expansion are not allowed in plan mode; put a literal $ in single quotes";
+  }
+  return undefined;
+}
+
+function startsBraceExpansion(command: string, start: number): boolean {
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  let separated = false;
+  for (let index = start; index < command.length; index += 1) {
+    const char = command[index] ?? "";
+    if (quote !== null) {
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "\\") {
+      index += 1;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (/\s/.test(char)) return false;
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return separated;
+    } else if (char === "," || (char === "." && command[index + 1] === ".")) {
+      separated = true;
+    }
+  }
+  return false;
+}
+
 function splitCommand(command: string): { segments: string[]; error?: string } {
+  if (/\\[\r\n]/.test(command)) {
+    return {
+      segments: [],
+      error: "backslash line continuations are not allowed in plan mode",
+    };
+  }
+
   const segments: string[] = [];
   let segment = "";
   let quote: "'" | '"' | null = null;
@@ -282,12 +331,8 @@ function splitCommand(command: string): { segments: string[]; error?: string } {
         continue;
       }
       if (char === '"') quote = null;
-      if (char === "`" || (char === "$" && command[index + 1] === "(")) {
-        return {
-          segments: [],
-          error: "command substitution is not allowed in plan mode",
-        };
-      }
+      const error = expansionError(command, index);
+      if (error) return { segments: [], error };
       segment += char;
       index += 1;
       continue;
@@ -307,10 +352,13 @@ function splitCommand(command: string): { segments: string[]; error?: string } {
       continue;
     }
 
-    if (char === "`" || (char === "$" && command[index + 1] === "(")) {
+    const error = expansionError(command, index);
+    if (error) return { segments: [], error };
+
+    if (char === "{" && startsBraceExpansion(command, index)) {
       return {
         segments: [],
-        error: "command substitution is not allowed in plan mode",
+        error: "brace expansion is not allowed in plan mode",
       };
     }
 
@@ -458,16 +506,26 @@ function countPositionals(args: string[], valueFlags: Set<string>): number {
   return count;
 }
 
+function shortFlagLetters(flags: Set<string>): string {
+  return [...flags]
+    .filter((flag) => /^-[^-]$/.test(flag))
+    .map((flag) => flag.slice(1))
+    .join("");
+}
+
+function matchFlag(arg: string, flags: Set<string>): string | undefined {
+  if (arg.startsWith("--")) {
+    const name = arg.split("=", 1)[0] ?? arg;
+    return flags.has(name) ? name : undefined;
+  }
+  if (!/^-[^-]/.test(arg)) return undefined;
+  const letters = shortFlagLetters(flags);
+  const letter = [...arg.slice(1)].find((c) => letters.includes(c));
+  return letter === undefined ? undefined : `-${letter}`;
+}
+
 function hasAnyFlag(args: string[], flags: Set<string>): string | undefined {
-  return args.find((arg) =>
-    [...flags].some(
-      (flag) =>
-        arg === flag ||
-        (flag.startsWith("--")
-          ? arg.startsWith(`${flag}=`)
-          : arg.startsWith(flag) && arg !== flag),
-    ),
-  );
+  return args.find((arg) => matchFlag(arg, flags));
 }
 
 function checkVersionOnly(name: string, args: string[]): BashVerdict {
@@ -550,6 +608,10 @@ function checkPackageManager(name: string, args: string[]): BashVerdict {
   return deny(`${name} ${sub} is not read-only in plan mode`);
 }
 
+function gitWriteFlag(args: string[]): string | undefined {
+  return args.find((arg) => matchFlag(arg, GIT_WRITE_FLAGS));
+}
+
 function checkGit(args: string[]): BashVerdict {
   let index = 0;
   while (index < args.length) {
@@ -600,9 +662,13 @@ function checkGit(args: string[]): BashVerdict {
       : deny("only 'git worktree list' is read-only");
   }
   if (sub === "stash") {
-    return subArgs[0] === "list" || subArgs[0] === "show"
-      ? ALLOW
-      : deny("only 'git stash list' and 'git stash show' are read-only");
+    if (subArgs[0] !== "list" && subArgs[0] !== "show") {
+      return deny("only 'git stash list' and 'git stash show' are read-only");
+    }
+    const stashWriteFlag = gitWriteFlag(subArgs);
+    return stashWriteFlag
+      ? deny(`git ${stashWriteFlag} is not read-only`)
+      : ALLOW;
   }
   if (sub === "remote") {
     const action = subArgs.find((arg) => !arg.startsWith("-"));
@@ -736,11 +802,7 @@ function checkGit(args: string[]): BashVerdict {
   if (!GIT_SUBCOMMANDS.has(sub)) {
     return deny(`git ${sub} is not a read-only git subcommand`);
   }
-  const writeFlag = subArgs.find((arg) =>
-    [...GIT_WRITE_FLAGS].some(
-      (flag) => arg === flag || arg.startsWith(`${flag}=`),
-    ),
-  );
+  const writeFlag = gitWriteFlag(subArgs);
   if (writeFlag) {
     return deny(`git ${writeFlag} is not read-only`);
   }
@@ -754,15 +816,15 @@ function checkFind(args: string[]): BashVerdict {
     : ALLOW;
 }
 
+// checkCurl validates a leading -X together with its method value.
+function curlWriteFlag(arg: string): string | undefined {
+  return arg.startsWith("-X") ? undefined : matchFlag(arg, CURL_WRITE_FLAGS);
+}
+
 function checkCurl(args: string[]): BashVerdict {
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? "";
-    const writeFlag = [...CURL_WRITE_FLAGS].find(
-      (flag) =>
-        arg === flag ||
-        (flag.startsWith("--") && arg.startsWith(`${flag}=`)) ||
-        (!flag.startsWith("--") && arg.startsWith(flag) && arg !== flag),
-    );
+    const writeFlag = curlWriteFlag(arg);
     if (writeFlag) {
       return deny(`curl ${writeFlag} can write files or send data`);
     }
