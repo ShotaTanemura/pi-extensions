@@ -20,7 +20,9 @@ import {
 } from "./agent-runner.ts";
 import { AgentScheduler, type AgentTask } from "./agent-scheduler.ts";
 import { backgroundLimits, modelSpec, resolveModel } from "./model-roles.ts";
+import { type PluginRoot, pluginRootsOf } from "./plugins.ts";
 import { sanitizeInline, sanitizeMultiline } from "./sanitize.ts";
+import { listSkills } from "./skill-tool.ts";
 import {
   createAgentWorktree,
   removeAgentWorktree,
@@ -151,8 +153,9 @@ function resolveRequest(
     isolation?: unknown;
   },
   activeTools: string[],
+  plugins: PluginRoot[],
 ): ResolvedRequest {
-  const agents = contextForAgents(ctx);
+  const agents = contextForAgents(ctx, plugins);
   const requestedName = params.subagent_type?.trim() || "general-purpose";
   const agent = resolveAgent(agents, requestedName);
   if (!agent) {
@@ -330,7 +333,12 @@ export function registerAgent(pi: ExtensionAPI): void {
         };
       }
 
-      const resolved = resolveRequest(ctx, params, pi.getActiveTools());
+      const resolved = resolveRequest(
+        ctx,
+        params,
+        pi.getActiveTools(),
+        pluginRootsOf(listSkills(pi)),
+      );
       if (resolved.error || !resolved.agent || !resolved.request) {
         const error = resolved.error ?? "The agent request is invalid.";
         return {

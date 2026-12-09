@@ -28,6 +28,12 @@ const SkillParams = Type.Object({
     maxLength: 1000,
     description: "Skill name to load, for example grilling or plugin:grilling.",
   }),
+  args: Type.Optional(
+    Type.String({
+      maxLength: 10_000,
+      description: "Arguments for the skill, appended after its instructions.",
+    }),
+  ),
 });
 
 function readBounded(
@@ -72,6 +78,15 @@ export function listSkills(pi: ExtensionAPI): SkillEntry[] {
     );
 }
 
+function isHiddenFromModel(entry: SkillEntry): boolean {
+  try {
+    const { raw } = readBounded(entry.filePath, MAX_SKILL_BYTES);
+    return parseSkillContent(raw).disableModelInvocation;
+  } catch {
+    return false;
+  }
+}
+
 export function registerSkillTool(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "Skill",
@@ -111,7 +126,7 @@ export function registerSkillTool(pi: ExtensionAPI): void {
           : "";
         const available =
           entries.length > 0
-            ? `\nAvailable skills: ${sanitizeInline(formatSkillNames(entries), 4000)}`
+            ? `\nAvailable skills: ${sanitizeInline(formatSkillNames(entries.filter((entry) => !isHiddenFromModel(entry))), 4000)}`
             : "";
         return {
           content: [
@@ -150,7 +165,22 @@ export function registerSkillTool(pi: ExtensionAPI): void {
       }
 
       const parsedContent = parseSkillContent(bounded.raw, entry.description);
-      const content = parsedContent.body;
+      if (parsedContent.disableModelInvocation) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Skill ${sanitizeInline(entry.name, 200)} can only be started by the user with /skill:${sanitizeInline(entry.name, 200)}.`,
+            },
+          ],
+          details: undefined,
+          isError: true,
+        };
+      }
+      const args = params.args?.trim();
+      const content = args
+        ? `${parsedContent.body}\n\n${args}`
+        : parsedContent.body;
       const bytes = parsedContent.totalBytes;
       const truncated = parsedContent.truncated || bounded.truncated;
       const description = parsedContent.description

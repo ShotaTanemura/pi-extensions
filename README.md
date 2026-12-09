@@ -34,14 +34,33 @@ Built-in agents:
 
 A `<plugin>:<name>` reference resolves by plugin name. An agent carries a
 `plugin` when `loadAgentsFromDir` is given one, and `acme:reviewer` then finds
-the `reviewer` loaded for `acme`. The built-in discovery paths below pass no
-plugin yet, so every agent they load matches any prefix, as the built-ins do.
-Skills resolve a prefix against the skill's source or directory, and use it to
-break ties between skills of the same name.
+the `reviewer` loaded for `acme`. User and project agents carry no plugin, so
+they match any prefix, as the built-ins do. Skills resolve a prefix against the
+skill's source or directory, and use it to break ties between skills of the
+same name.
 
 User agents load from `~/.pi/agent/agents/*.md`. Project agents
 load from `.pi/agents/*.md` only when the project is trusted, and cannot
 shadow built-in or user agents.
+
+Plugin agents load from `agents/*.md` in each Claude-style plugin, meaning a
+directory with `.claude-plugin/plugin.json`. Pi has no plugin concept, so the
+plugin is found from its skills. For every skill Pi has loaded, by `pi install`,
+`-e` or `--skill`, the nearest ancestor directory with that manifest is a
+plugin root, and the manifest's `name` is the prefix. A plugin that ships no
+skills is not found. Plugin agents cannot shadow built-in, user, or project
+agents, and two plugins may each define an agent with the same name.
+
+## Skill frontmatter
+
+- `disable-model-invocation: true` hides a skill from the model. Pi already
+  leaves it out of the system prompt and still runs it from `/skill:name`. The
+  `Skill` tool now refuses it and leaves it out of its list of available
+  skills.
+- `argument-hint` is accepted and ignored. Pi's command list has no hint field
+  for skills, so there is nowhere to show it.
+- The `Skill` tool takes an optional `args` string, appended after the skill
+  body as `/skill:name args` does in Pi. `$ARGUMENTS` is not substituted.
 
 Subagents run in the current working directory by default. Pass
 `isolation: "worktree"` to run one in a temporary git worktree rooted at

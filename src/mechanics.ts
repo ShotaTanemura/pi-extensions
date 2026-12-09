@@ -23,8 +23,8 @@ export const MECHANICS = [
   },
   {
     name: "plugin agents discovery",
-    status: "missing",
-    note: "only ~/.pi/agent/agents and the trusted project's .pi/agents are scanned",
+    status: "partial",
+    note: "loads agents/*.md of each plugin that owns a loaded skill; a plugin with no skills is not found",
   },
   {
     name: "AskUserQuestion",
@@ -35,10 +35,18 @@ export const MECHANICS = [
   {
     name: "Skill tool",
     status: "partial",
-    note: "loads SKILL.md and resolves plugin:name, but takes no arguments",
+    note: "loads SKILL.md, resolves plugin:name, and appends args after the body without substituting $ARGUMENTS",
   },
-  { name: "disable-model-invocation", status: "missing" },
-  { name: "argument-hint", status: "missing" },
+  {
+    name: "disable-model-invocation",
+    status: "full",
+    note: "pi omits the skill from the system prompt; the Skill tool refuses it, and /skill:name still runs it",
+  },
+  {
+    name: "argument-hint",
+    status: "partial",
+    note: "accepted and ignored; pi's command list has no hint field for skills",
+  },
   { name: "$ARGUMENTS", status: "missing" },
   { name: "plan mode", status: "missing" },
   {
