@@ -10,7 +10,7 @@ export const MECHANICS = [
   { name: "Agent subagent_type", status: "full" },
   {
     name: "Agent model",
-    status: "partial",
+    status: "full",
     note: "judge, worker and scout (aliases opus, sonnet, haiku) pick from a configured model list; other values must be provider/model ids",
   },
   { name: "Agent run_in_background", status: "full" },

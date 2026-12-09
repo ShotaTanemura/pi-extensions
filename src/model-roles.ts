@@ -89,7 +89,9 @@ export function parseCompatConfig(raw: string): {
     } else {
       const models: Partial<Record<ModelRole, string[]>> = {};
       for (const [role, entry] of Object.entries(entries)) {
-        const renamed = RENAMED_ROLES[role];
+        const renamed = Object.hasOwn(RENAMED_ROLES, role)
+          ? RENAMED_ROLES[role]
+          : undefined;
         const target = ROLE_NAMES.has(role as ModelRole)
           ? (role as ModelRole)
           : renamed;

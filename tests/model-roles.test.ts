@@ -227,6 +227,17 @@ describe("model roles", () => {
     expect(both.config.models).toEqual({ judge: ["e/f"] });
   });
 
+  test("treats an inherited object key as an unknown role", () => {
+    expect(
+      parseCompatConfig(JSON.stringify({ models: { constructor: "a/b" } })),
+    ).toEqual({
+      config: {},
+      problems: [
+        "models.constructor is not a role. The roles are judge, worker, and scout.",
+      ],
+    });
+  });
+
   test("names the unavailable models when there is no active model to fall back to", () => {
     const noParent = {
       ...ctx,
