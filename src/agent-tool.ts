@@ -98,6 +98,7 @@ type AgentSpawn = Omit<
 interface AgentRecord {
   request: Omit<AgentRunRequest, "signal" | "timeoutMs">;
   running: boolean;
+  resumed: boolean;
 }
 
 interface AgentDetails {
@@ -316,7 +317,6 @@ export function registerAgent(pi: ExtensionAPI): void {
   let counter = 0;
   let sessionDir: string | undefined;
 
-  // Child sessions live outside the user's session list; a resume reopens them by agent id.
   const childSessionDir = (): string =>
     (sessionDir ??= fs.mkdtempSync(
       path.join(os.tmpdir(), "pi-agent-sessions-"),
@@ -325,7 +325,11 @@ export function registerAgent(pi: ExtensionAPI): void {
   const notifyCompletion = (task: AgentTask): void => {
     const record = records.get(task.id);
     if (record) record.running = false;
-    if (task.request.worktree && task.startedAt === undefined) {
+    if (
+      task.request.worktree &&
+      task.startedAt === undefined &&
+      !record?.resumed
+    ) {
       removeAgentWorktree(task.request.worktree);
     }
     if (shuttingDown) return;
@@ -506,7 +510,7 @@ export function registerAgent(pi: ExtensionAPI): void {
             isError: true,
           };
         }
-        records.set(task.id, { request, running: true });
+        records.set(task.id, { request, running: true, resumed: false });
         const text = [
           `Agent ${task.id} (${resolved.agent.name}) started in the background.`,
           `Status: ${task.status}. You will be notified when it finishes.`,
@@ -536,7 +540,7 @@ export function registerAgent(pi: ExtensionAPI): void {
         };
       }
 
-      const record: AgentRecord = { request, running: true };
+      const record: AgentRecord = { request, running: true, resumed: false };
       records.set(request.agentId, record);
       let result: AgentRunResult;
       try {
@@ -674,13 +678,13 @@ export function registerAgent(pi: ExtensionAPI): void {
           `Agent ${id} is still running. This runtime cannot deliver a message to a running agent. Wait for its completion notice, then send again.`,
         );
 
-      // The worktree stays with the first run, so a resume that is cancelled while queued must not delete it.
       const task = scheduler.enqueue(
-        { ...record.request, prompt: params.message, worktree: undefined },
+        { ...record.request, prompt: params.message },
         ctx.sessionManager.getSessionId(),
       );
       if ("error" in task) return fail(task.error);
       record.running = true;
+      record.resumed = true;
 
       const agent = record.request.agent.name;
       const text = [

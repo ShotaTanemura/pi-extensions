@@ -118,8 +118,7 @@ Limits.
 - Ids and sessions last for the Pi session that spawned the agent. A reload,
   `/new`, or exit drops them and removes the session files.
 - A resumed agent runs in the directory of its first run. If that was a
-  worktree, the worktree is not removed by a cancelled resume, and the resume
-  notice does not repeat its branch.
+  worktree, the resume reuses it and a cancelled resume leaves it in place.
 - Children never get `SendMessage` or `Agent`, as in Claude Code, so agents
   cannot message each other.
 

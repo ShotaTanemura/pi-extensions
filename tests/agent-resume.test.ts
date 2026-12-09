@@ -13,8 +13,6 @@ import { join } from "node:path";
 
 import { registerAgent } from "../src/agent-tool.ts";
 
-// A stand-in for the pi binary. It logs its argv and first stdin line, and
-// sleeps when the prompt says "slow", so tests can hold an agent running.
 const FAKE_PI = `#!/bin/sh
 echo "ARGS $*" >> "$FAKE_LOG"
 read -r line
