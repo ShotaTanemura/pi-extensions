@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { lstat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type {
@@ -135,6 +135,9 @@ async function savePlan(
     }
   }
 
+  if ((await lstat(target)).isSymbolicLink()) {
+    return { error: "plan.md is a symbolic link and was not overwritten." };
+  }
   const overwrite = await ctx.ui.confirm(
     "plan.md already exists",
     "Overwrite it with the approved plan?",
@@ -290,6 +293,10 @@ export function registerPlanMode(pi: ExtensionAPI): void {
         return;
       }
       if (action === "on" || action === "enter") {
+        if (isPlanModeActive()) {
+          ctx.ui.notify("Plan mode is already on.", "info");
+          return;
+        }
         enterPlanMode(ctx, { persist: true });
         notifyMode(ctx, true);
         return;
@@ -586,7 +593,9 @@ export function registerPlanMode(pi: ExtensionAPI): void {
     if (desiredPlanMode(snapshot)) {
       enterPlanMode(ctx, {
         persist: false,
-        previousTools: previousToolsFor(snapshot),
+        previousTools: isPlanModeActive()
+          ? snapshot.previousTools
+          : previousToolsFor(snapshot),
         contextSent: snapshot.contextSent,
       });
       return;

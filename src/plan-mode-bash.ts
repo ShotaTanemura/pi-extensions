@@ -207,6 +207,7 @@ const TREE_WRITE_FLAGS = new Set(["-o", "--output"]);
 
 const CURL_WRITE_FLAGS = new Set([
   "-X",
+  "--ssl-sessions",
   "-o",
   "--output",
   "-O",
@@ -824,6 +825,9 @@ function curlWriteFlag(arg: string): string | undefined {
 function checkCurl(args: string[]): BashVerdict {
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? "";
+    if (arg.includes("%output{")) {
+      return deny("curl --write-out %output{} writes files");
+    }
     const writeFlag = curlWriteFlag(arg);
     if (writeFlag) {
       return deny(`curl ${writeFlag} can write files or send data`);

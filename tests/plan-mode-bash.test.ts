@@ -241,6 +241,14 @@ describe("read-only bash commands", () => {
     expect(allowed("curl -XPOST https://example.com")).toBe(false);
   });
 
+  test("blocks curl options that write files without an output flag", () => {
+    expect(allowed("curl -s -w '%output{/tmp/x}x' https://example.com")).toBe(
+      false,
+    );
+    expect(allowed("curl --ssl-sessions out https://example.com")).toBe(false);
+    expect(allowed("curl -s -w '%{http_code}' https://example.com")).toBe(true);
+  });
+
   test("blocks git stash write options like other git inspection", () => {
     expect(allowed("git stash show --output=out.txt")).toBe(false);
     expect(allowed("git stash list --output out.txt")).toBe(false);

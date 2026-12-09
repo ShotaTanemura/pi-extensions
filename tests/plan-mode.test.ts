@@ -1,4 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   type ExtensionAPI,
@@ -192,12 +201,13 @@ interface ContextOptions {
   selectChoice?: string;
   confirm?: boolean;
   notices?: string[];
+  cwd?: string;
 }
 
 function makeContext(options: ContextOptions = {}): ExtensionContext {
   const branch = options.branch ?? [];
   return {
-    cwd: "/tmp",
+    cwd: options.cwd ?? "/tmp",
     hasUI: options.hasUI ?? true,
     mode: "tui",
     sessionManager: { getBranch: () => branch },
@@ -560,5 +570,68 @@ describe("plan mode orchestration", () => {
     }
 
     expect(notices.some((n) => n.includes("2 background agents"))).toBe(true);
+  });
+
+  test("keeps the captured tools when navigating between plan branches", async () => {
+    const captured = [...BASE_ACTIVE, "mcp__fs__write"];
+    const allTools = [...ALL_TOOLS, toolInfo("mcp__fs__write")];
+    const pi = new FakePi(captured, allTools);
+    registerPlanMode(pi as unknown as ExtensionAPI);
+    await pi.command("plan")("on", makeContext());
+
+    await pi.handler("session_tree")(
+      { type: "session_tree" },
+      makeContext({ branch: [stateEntry(true), contextEntry] }),
+    );
+    await pi.command("plan")("off", makeContext());
+
+    expect(pi.active).toEqual(captured);
+  });
+
+  test("warns about background agents only when plan mode turns on", async () => {
+    const notices: string[] = [];
+    const { pi } = setup();
+    setBackgroundAgentCounter(() => 1);
+    try {
+      const ctx = makeContext({ notices });
+      await pi.command("plan")("on", ctx);
+      await pi.command("plan")("on", ctx);
+    } finally {
+      setBackgroundAgentCounter(() => 0);
+    }
+
+    expect(notices.filter((n) => n.includes("background agent"))).toHaveLength(
+      1,
+    );
+    expect(notices.some((n) => n.includes("already on"))).toBe(true);
+  });
+
+  test("does not overwrite a plan.md symlink", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "plan-mode-"));
+    try {
+      const other = join(dir, "other.md");
+      writeFileSync(other, "keep");
+      symlinkSync(other, join(dir, "plan.md"));
+      const { pi } = setup();
+      await pi.command("plan")("on", makeContext());
+      const tool = pi.tool;
+      if (!tool) throw new Error("ExitPlanMode was not registered");
+
+      const result = await tool.execute(
+        "call-1",
+        { plan: "# Plan: test" },
+        undefined,
+        undefined,
+        makeContext({
+          cwd: dir,
+          selectChoice: "Approve, save plan.md, and start implementing",
+        }),
+      );
+
+      expect(readFileSync(other, "utf8")).toBe("keep");
+      expect(result.content?.[0]?.text).toContain("symbolic link");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
