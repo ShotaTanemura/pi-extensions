@@ -338,12 +338,9 @@ export function registerAgent(pi: ExtensionAPI): void {
   const notifyCompletion = (task: AgentTask): void => {
     const record = records.get(task.id);
     if (record) record.running = false;
-    if (
-      task.request.worktree &&
-      task.startedAt === undefined &&
-      !record?.resumed
-    ) {
-      removeAgentWorktree(task.request.worktree);
+    if (task.startedAt === undefined && !record?.resumed) {
+      records.delete(task.id);
+      if (task.request.worktree) removeAgentWorktree(task.request.worktree);
     }
     if (shuttingDown) return;
     if (

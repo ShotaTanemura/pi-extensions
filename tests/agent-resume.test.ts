@@ -324,6 +324,26 @@ describe("agent ids and SendMessage", () => {
     expect(worktree && existsSync(worktree)).toBe(true);
   });
 
+  test("an agent cancelled before it ever ran cannot be resumed", async () => {
+    const { call, notices, killAll } = setup({
+      background: { maxConcurrent: 1 },
+    });
+    await call(
+      "Agent",
+      agentParams({ prompt: "slow", run_in_background: true }),
+    );
+    const queued = await call(
+      "Agent",
+      agentParams({ run_in_background: true }),
+    );
+    expect(queued.details.status).toBe("queued");
+    await killAll();
+    await until(() => notices.length === 2);
+    const result = await call("SendMessage", { to: "agent-2", message: "hi" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toStartWith("Unknown agent: agent-2.");
+  });
+
   test("ids are forgotten at shutdown and the session directory is removed", async () => {
     const { call, shutdown, log } = setup();
     await call("Agent", agentParams());
