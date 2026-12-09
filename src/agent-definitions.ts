@@ -20,6 +20,7 @@ export interface AgentDefinition {
   systemPrompt: string;
   source: AgentSource;
   filePath?: string | undefined;
+  plugin?: string | undefined;
 }
 
 const MAX_AGENT_BYTES = 256 * 1024;
@@ -48,36 +49,10 @@ const BUILTIN_AGENTS: AgentDefinition[] = [
       "Do not ask the user questions. Return a concise report with the evidence you gathered.",
     ].join(" "),
   },
-  {
-    name: "me-agent",
-    description: "me-stack's full agent style for delegated work.",
-    model: "sonnet",
-    source: "builtin",
-    systemPrompt: [
-      "You are operating as me-stack's full agent style.",
-      "Read the me-mode skill in full with the Skill tool before doing any work, including its inline Principles index.",
-      "Then complete the task you were given. Do not ask the user questions.",
-    ].join(" "),
-  },
-  {
-    name: "comment-sicko",
-    description: "Skeptical code review subagent for comments and diffs.",
-    tools: ["read", "grep", "find", "ls"],
-    model: "opus",
-    source: "builtin",
-    systemPrompt: [
-      "You are a skeptical code reviewer.",
-      "Review the requested scope and report only defects that matter, with file paths and line numbers.",
-      "Do not modify files. Do not ask the user questions.",
-    ].join(" "),
-  },
 ];
 
 export function normalizeAgentName(name: string): string {
-  return name
-    .trim()
-    .replace(/^me-stack[:/]/, "")
-    .replace(/[\s_]+/g, "-");
+  return name.trim().replace(/[\s_]+/g, "-");
 }
 
 function parseToolList(value: unknown): string[] | undefined {
@@ -96,6 +71,7 @@ function parseToolList(value: unknown): string[] | undefined {
 export function loadAgentsFromDir(
   dir: string,
   source: "user" | "project",
+  plugin?: string,
 ): AgentDefinition[] {
   const agents: AgentDefinition[] = [];
   let entries;
@@ -148,6 +124,7 @@ export function loadAgentsFromDir(
       systemPrompt: body.trim(),
       source,
       filePath,
+      plugin,
     });
   }
   return agents;
@@ -219,8 +196,19 @@ export function resolveAgent(
   agents: AgentDefinition[],
   name: string,
 ): AgentDefinition | undefined {
-  const normalized = normalizeAgentName(name).toLowerCase();
-  return agents.find((agent) => agent.name.toLowerCase() === normalized);
+  const separator = name.indexOf(":");
+  const plugin =
+    separator > 0 ? name.slice(0, separator).trim().toLowerCase() : undefined;
+  const normalized = normalizeAgentName(
+    separator > 0 ? name.slice(separator + 1) : name,
+  ).toLowerCase();
+  return agents.find(
+    (agent) =>
+      agent.name.toLowerCase() === normalized &&
+      (plugin === undefined ||
+        agent.plugin === undefined ||
+        agent.plugin.toLowerCase() === plugin),
+  );
 }
 
 export function agentNames(agents: AgentDefinition[]): string {

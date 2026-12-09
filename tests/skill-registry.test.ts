@@ -17,7 +17,7 @@ const skills = [
     description: "mode",
     filePath: "/skills/me-mode/SKILL.md",
     baseDir: "/skills/me-mode",
-    source: "me-stack",
+    source: "acme",
   },
   {
     name: "grilling",
@@ -34,9 +34,9 @@ describe("parseSkillQuery", () => {
       raw: "me-mode",
       name: "me-mode",
     });
-    expect(parseSkillQuery("me-stack:me-mode")).toEqual({
-      raw: "me-stack:me-mode",
-      namespace: "me-stack",
+    expect(parseSkillQuery("acme:me-mode")).toEqual({
+      raw: "acme:me-mode",
+      namespace: "acme",
       name: "me-mode",
     });
     expect(parseSkillQuery("/skill:grilling")).toEqual({
@@ -58,7 +58,7 @@ describe("parseSkillQuery", () => {
 describe("resolveSkillEntry", () => {
   test("resolves exact and namespaced names", () => {
     expect(resolveSkillEntry(skills, "me-mode").entry?.name).toBe("me-mode");
-    expect(resolveSkillEntry(skills, "me-stack:me-mode").entry?.name).toBe(
+    expect(resolveSkillEntry(skills, "acme:me-mode").entry?.name).toBe(
       "me-mode",
     );
   });
@@ -83,8 +83,22 @@ describe("resolveSkillEntry", () => {
       ...skills,
       { ...meMode, baseDir: "/other/me-mode", source: "other" },
     ];
-    const result = resolveSkillEntry(duplicate, "me-stack:me-mode");
-    expect(result.entry?.source).toBe("me-stack");
+    const result = resolveSkillEntry(duplicate, "acme:me-mode");
+    expect(result.entry?.source).toBe("acme");
+  });
+
+  test("breaks ambiguity by whichever plugin the prefix names", () => {
+    const entry = (source: string) => ({
+      name: "deploy",
+      filePath: `/${source}/deploy/SKILL.md`,
+      baseDir: `/${source}/deploy`,
+      source,
+    });
+    const both = [entry("acme"), entry("globex")];
+    expect(resolveSkillEntry(both, "globex:deploy").entry?.source).toBe(
+      "globex",
+    );
+    expect(resolveSkillEntry(both, "deploy").error).toContain("Ambiguous");
   });
 
   test("unknown skill lists nothing but returns an error", () => {
@@ -101,7 +115,7 @@ describe("skill entries", () => {
       description: "mode",
       sourceInfo: {
         path: "/skills/me-mode/SKILL.md",
-        source: "me-stack",
+        source: "acme",
         scope: "user",
       },
     });

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,10 +57,7 @@ describe("agent worktrees", () => {
         expect(git(worktree.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe(
           worktree.branch,
         );
-        const mode = execFileSync("stat", ["-c", "%a", worktree.parentDir], {
-          encoding: "utf8",
-        }).trim();
-        expect(mode).toBe("700");
+        expect(statSync(worktree.parentDir).mode & 0o777).toBe(0o700);
         expect(worktreeCwd(worktree, join(dir, "packages", "foo"))).toBe(
           join(worktree.path, "packages", "foo"),
         );

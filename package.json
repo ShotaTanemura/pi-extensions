@@ -20,7 +20,8 @@
     "typecheck": "tsc --noEmit",
     "build": "bun build index.ts --outdir dist --target node --format esm --external '@earendil-works/*' --external typebox",
     "check": "bun run typecheck && bun run lint && bun run fmt:check && bun test && bun run knip",
-    "dev": "pi -e ./index.ts"
+    "dev": "pi -e ./index.ts",
+    "mechanics": "bun scripts/mechanics.ts"
   },
   "devDependencies": {
     "@commitlint/cli": "21.3.0",

@@ -17,12 +17,10 @@ function builtin(name: string): AgentDefinition {
 }
 
 describe("agent definitions", () => {
-  test("normalizes me-stack namespaced names", () => {
-    expect(normalizeAgentName("me-stack:me-agent")).toBe("me-agent");
-    expect(normalizeAgentName("me-stack/comment-sicko")).toBe("comment-sicko");
+  test("normalizes whitespace and underscores to hyphens", () => {
     expect(normalizeAgentName("Explore")).toBe("Explore");
     expect(normalizeAgentName("general purpose")).toBe("general-purpose");
-    expect(normalizeAgentName("me-stack:comment sicko")).toBe("comment-sicko");
+    expect(normalizeAgentName(" code_reviewer ")).toBe("code-reviewer");
   });
 
   test("builtins win over user and project definitions", () => {
@@ -64,10 +62,29 @@ describe("agent definitions", () => {
     );
   });
 
-  test("resolves namespaced agent names", () => {
-    const agents = [builtin("me-agent"), builtin("comment-sicko")];
-    expect(resolveAgent(agents, "me-stack:me-agent")?.name).toBe("me-agent");
-    expect(resolveAgent(agents, "missing")).toBeUndefined();
+  test("resolves a plugin-prefixed name by plugin", () => {
+    const acme = { ...builtin("reviewer"), plugin: "acme" };
+    const globex = { ...builtin("reviewer"), plugin: "globex" };
+    expect(resolveAgent([acme, globex], "acme:reviewer")).toBe(acme);
+    expect(resolveAgent([acme, globex], "GLOBEX:reviewer")).toBe(globex);
+    expect(resolveAgent([acme], "globex:reviewer")).toBeUndefined();
+    expect(resolveAgent([acme], "reviewer")).toBe(acme);
+    expect(resolveAgent([acme], "acme:missing")).toBeUndefined();
+  });
+
+  test("a prefix does not hide agents that belong to no plugin", () => {
+    const agents = [builtin("Explore")];
+    expect(resolveAgent(agents, "acme:Explore")?.name).toBe("Explore");
+  });
+
+  test("tags loaded agents with the plugin they came from", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-agents-plugin-"));
+    writeFileSync(
+      join(dir, "reviewer.md"),
+      "---\nname: reviewer\ndescription: Reviews\n---\nReview.\n",
+    );
+    const [agent] = loadAgentsFromDir(dir, "user", "acme");
+    expect(agent?.plugin).toBe("acme");
   });
 
   test("stops project agent discovery at the git root", () => {

@@ -295,7 +295,7 @@ export function registerAgent(pi: ExtensionAPI): void {
     name: "Agent",
     label: "Agent",
     description:
-      "Delegate a task to a subagent that runs in the current working directory, or in an isolated git worktree when isolation is worktree. Use Explore for read-only fact finding, general-purpose for normal work, and me-stack:me-agent for me-stack work. Background agents notify you when they finish.",
+      "Delegate a task to a subagent that runs in the current working directory, or in an isolated git worktree when isolation is worktree. Use Explore for read-only fact finding, general-purpose for normal work. A plugin agent can be named plugin:agent. Background agents notify you when they finish.",
     promptSnippet:
       "Delegate a task to a subagent, optionally in the background or an isolated worktree",
     promptGuidelines: [

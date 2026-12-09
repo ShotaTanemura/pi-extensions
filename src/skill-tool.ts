@@ -26,8 +26,7 @@ interface SkillDetails {
 const SkillParams = Type.Object({
   skill: Type.String({
     maxLength: 1000,
-    description:
-      "Skill name to load, for example me-mode, grilling, or me-stack:me-mode.",
+    description: "Skill name to load, for example grilling or plugin:grilling.",
   }),
 });
 
@@ -78,11 +77,11 @@ export function registerSkillTool(pi: ExtensionAPI): void {
     name: "Skill",
     label: "Skill",
     description:
-      "Load a named skill's SKILL.md instructions. Use this when a workflow asks you to call the Skill tool for a skill such as me-mode, grilling, or me-stack:me-mode.",
+      "Load a named skill's SKILL.md instructions. Use this when a workflow asks you to call the Skill tool for a skill such as grilling or plugin:grilling.",
     promptSnippet:
       "Load a named skill's SKILL.md before following its instructions",
     promptGuidelines: [
-      "Use Skill when a workflow tells you to load a skill by name, including namespaced names like me-stack:me-mode.",
+      "Use Skill when a workflow tells you to load a skill by name, including namespaced names like plugin:grilling.",
       "After Skill loads a skill, read any relative files it names from the returned base directory.",
     ],
     parameters: SkillParams,
