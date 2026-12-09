@@ -9,9 +9,10 @@ It provides the subset of Claude Code tools that personal skills such as
 - `AskUserQuestion`
 - `TodoWrite`
 - `Agent`
+- `SendMessage`
 
 The tools start inactive, so a plain Pi session shows only Pi's own tools and
-carries none of their prompt text. All four switch on, and stay on for the rest
+carries none of their prompt text. All five switch on, and stay on for the rest
 of the session, once a skill loads. A skill loads when you type `/skill:name`
 (or one of the Claude-style aliases such as `/how`) for a skill Pi has
 discovered, or when the model reads a discovered skill's `SKILL.md`. Any skill
@@ -92,6 +93,35 @@ Background agents are bounded. Defaults are two concurrent agents, sixteen
 live agents per session, and a ten-minute timeout. `/agents` lists or cancels
 them. Background agents only notify while the Pi session is alive; print mode
 shuts them down when the process exits.
+
+### Agent ids and SendMessage
+
+Every spawned agent gets an id such as `agent-3`. The `Agent` result, the
+completion notice, and `/agents` show it, and `/agents` keeps finished agents
+in its list.
+
+`SendMessage({ to, message })` continues an earlier agent. `to` is an agent id,
+or an agent name when exactly one agent has it. A finished agent resumes in the
+background, like a background `Agent`, and its completion notice arrives the same
+way. Each child persists its pi session under a temporary directory, keyed by
+the agent id, and a resume starts a new child on that session with the message
+as its prompt. The resumed agent keeps its definition, tool set, and the exact
+`provider/model` of its first run, so a role does not rotate again. It counts
+against the same concurrency limits.
+
+Limits.
+
+- A message to a running agent returns an error. The child runs in print mode
+  with stdin closed after the first prompt, so there is no channel to queue the
+  message on. Wait for the completion notice and send again. Delivering to a
+  running child would need the runner to move to pi's RPC mode.
+- Ids and sessions last for the Pi session that spawned the agent. A reload,
+  `/new`, or exit drops them and removes the session files.
+- A resumed agent runs in the directory of its first run. If that was a
+  worktree, the worktree is not removed by a cancelled resume, and the resume
+  notice does not repeat its branch.
+- Children never get `SendMessage` or `Agent`, as in Claude Code, so agents
+  cannot message each other.
 
 ### Model roles
 

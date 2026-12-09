@@ -1,0 +1,294 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { registerAgent } from "../src/agent-tool.ts";
+
+// A stand-in for the pi binary. It logs its argv and first stdin line, and
+// sleeps when the prompt says "slow", so tests can hold an agent running.
+const FAKE_PI = `#!/bin/sh
+echo "ARGS $*" >> "$FAKE_LOG"
+read -r line
+echo "STDIN $line" >> "$FAKE_LOG"
+case "$line" in *slow*) sleep 1 ;; esac
+echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}'
+`;
+
+const models = [
+  { provider: "vendora", id: "parent-1" },
+  { provider: "vendora", id: "alpha" },
+  { provider: "vendorb", id: "beta" },
+];
+
+const root = mkdtempSync(join(tmpdir(), "pi-resume-test-"));
+const logPath = join(root, "log");
+const saved = {
+  PATH: process.env.PATH,
+  PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+  FAKE_LOG: process.env.FAKE_LOG,
+};
+
+beforeAll(() => {
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin", "pi"), FAKE_PI);
+  chmodSync(join(root, "bin", "pi"), 0o755);
+  mkdirSync(join(root, "agent"));
+  process.env.PATH = `${join(root, "bin")}:${saved.PATH ?? ""}`;
+  process.env.PI_CODING_AGENT_DIR = join(root, "agent");
+  process.env.FAKE_LOG = logPath;
+});
+
+afterAll(() => {
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+type Execute = (
+  id: string,
+  params: Record<string, unknown>,
+  signal: undefined,
+  onUpdate: undefined,
+  ctx: unknown,
+) => Promise<{
+  content: Array<{ text: string }>;
+  details: { taskId?: string; model?: string; status: string };
+  isError?: boolean;
+}>;
+
+function setup(config: object = {}) {
+  writeFileSync(
+    join(root, "agent", "claude-compat.json"),
+    JSON.stringify({
+      models: { judge: ["vendora/alpha", "vendorb/beta"] },
+      ...config,
+    }),
+  );
+  writeFileSync(logPath, "");
+  const tools = new Map<
+    string,
+    { execute: Execute; defaultActive?: boolean }
+  >();
+  const handlers = new Map<string, () => unknown>();
+  const notices: Array<{ customType: string; content: string }> = [];
+  const pi = {
+    registerTool: (tool: {
+      name: string;
+      execute: Execute;
+      defaultActive?: boolean;
+    }) => tools.set(tool.name, tool),
+    registerCommand() {},
+    on: (name: string, handler: () => unknown) => handlers.set(name, handler),
+    getActiveTools: () => [],
+    getCommands: () => [],
+    sendMessage: (message: { customType: string; content: string }) =>
+      notices.push(message),
+  };
+  registerAgent(pi as never);
+  const ctx = {
+    cwd: root,
+    thinkingLevel: "off",
+    model: models[0],
+    isProjectTrusted: () => false,
+    modelRegistry: { getAvailable: () => models, getAll: () => models },
+    sessionManager: { getSessionId: () => "s" },
+  };
+  const call = (name: string, params: Record<string, unknown>) => {
+    const tool = tools.get(name);
+    if (!tool) throw new Error(`${name} is not registered`);
+    return tool.execute("call", params, undefined, undefined, ctx);
+  };
+  return {
+    tools,
+    notices,
+    call,
+    shutdown: () => handlers.get("session_shutdown")?.(),
+    log: () => readFileSync(logPath, "utf8").trim().split("\n"),
+  };
+}
+
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !done(); i++)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  if (!done()) throw new Error("timed out");
+}
+
+const agentParams = (extra: Record<string, unknown> = {}) => ({
+  description: "d",
+  prompt: "first task",
+  subagent_type: "Explore",
+  ...extra,
+});
+
+function argOf(argsLine: string | undefined, flag: string): string | undefined {
+  const parts = (argsLine ?? "").split(" ");
+  return parts[parts.indexOf(flag) + 1];
+}
+
+describe("agent ids and SendMessage", () => {
+  test("SendMessage is registered inactive, like the other Claude tools", () => {
+    const { tools } = setup();
+    expect(tools.get("SendMessage")?.defaultActive).toBe(false);
+  });
+
+  test("a foreground agent returns an id and spawns on a persisted session", async () => {
+    const { call, log } = setup();
+    const result = await call("Agent", agentParams());
+    expect(result.details.taskId).toBe("agent-1");
+    expect(result.content[0]?.text).toContain("Agent id: agent-1");
+    const args = log()[0];
+    expect(argOf(args, "--session-id")).toBe("agent-1");
+    expect(args).not.toContain("--no-session");
+  });
+
+  test("ids count up across foreground and background agents", async () => {
+    const { call, notices } = setup();
+    const first = await call("Agent", agentParams());
+    const second = await call(
+      "Agent",
+      agentParams({ run_in_background: true }),
+    );
+    expect(first.details.taskId).toBe("agent-1");
+    expect(second.details.taskId).toBe("agent-2");
+    expect(second.content[0]?.text).toContain("Agent agent-2 (Explore)");
+    await until(() => notices.length === 1);
+  });
+
+  test("SendMessage resumes a finished agent on the same session and model", async () => {
+    const { call, log, notices } = setup();
+    await call("Agent", agentParams({ model: "judge" }));
+    const resumed = await call("SendMessage", {
+      to: "agent-1",
+      message: "follow up",
+    });
+    expect(resumed.isError).toBeUndefined();
+    expect(resumed.content[0]?.text).toContain(
+      "Agent agent-1 (Explore) resumed in the background",
+    );
+    await until(() => notices.length === 1);
+
+    const [first, firstStdin, second, secondStdin] = log();
+    expect(argOf(second, "--session-id")).toBe(argOf(first, "--session-id"));
+    expect(argOf(second, "--session-dir")).toBe(argOf(first, "--session-dir"));
+    expect(argOf(first, "--model")).toBe("vendora/alpha");
+    expect(argOf(second, "--model")).toBe("vendora/alpha");
+    expect(firstStdin).toBe("STDIN Task: first task");
+    expect(secondStdin).toBe("STDIN Task: follow up");
+    expect(notices[0]?.customType).toBe("agent-result");
+    expect(notices[0]?.content).toContain(
+      "Background subagent agent-1 (Explore) completed.",
+    );
+    expect(notices[0]?.content).toContain("Model: vendora/alpha");
+  });
+
+  test("a resume does not advance the role rotation", async () => {
+    const { call, log, notices } = setup();
+    await call("Agent", agentParams({ model: "judge" }));
+    await call("SendMessage", { to: "agent-1", message: "again" });
+    await until(() => notices.length === 1);
+    await call("Agent", agentParams({ model: "judge" }));
+    const models = log()
+      .filter((line) => line.startsWith("ARGS"))
+      .map((line) => argOf(line, "--model"));
+    expect(models).toEqual(["vendora/alpha", "vendora/alpha", "vendorb/beta"]);
+  });
+
+  test("a resumed agent can be resumed again", async () => {
+    const { call, log, notices } = setup();
+    await call("Agent", agentParams());
+    await call("SendMessage", { to: "agent-1", message: "two" });
+    await until(() => notices.length === 1);
+    await call("SendMessage", { to: "agent-1", message: "three" });
+    await until(() => notices.length === 2);
+    const sessions = log()
+      .filter((line) => line.startsWith("ARGS"))
+      .map((line) => argOf(line, "--session-id"));
+    expect(sessions).toEqual(["agent-1", "agent-1", "agent-1"]);
+  });
+
+  test("a message to a running agent returns an error and starts nothing", async () => {
+    const { call, log, notices } = setup();
+    await call(
+      "Agent",
+      agentParams({ prompt: "slow", run_in_background: true }),
+    );
+    const result = await call("SendMessage", {
+      to: "agent-1",
+      message: "hurry",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("Agent agent-1 is still running");
+    await until(() => notices.length === 1);
+    expect(log().filter((line) => line.startsWith("ARGS"))).toHaveLength(1);
+  });
+
+  test("an unknown id lists the agents that exist", async () => {
+    const { call } = setup();
+    await call("Agent", agentParams());
+    const result = await call("SendMessage", { to: "agent-9", message: "hi" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toBe(
+      "Unknown agent: agent-9. Known agents: agent-1.",
+    );
+  });
+
+  test("a name shared by two agents is ambiguous and names both ids", async () => {
+    const { call, log } = setup();
+    await call("Agent", agentParams());
+    await call("Agent", agentParams());
+    const result = await call("SendMessage", { to: "explore", message: "hi" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toBe(
+      "explore matches 2 agents (agent-1, agent-2). Send to one agent id.",
+    );
+    expect(log().filter((line) => line.startsWith("ARGS"))).toHaveLength(2);
+  });
+
+  test("a name held by one agent addresses it", async () => {
+    const { call, notices } = setup();
+    await call("Agent", agentParams({ subagent_type: "general-purpose" }));
+    const result = await call("SendMessage", {
+      to: "general-purpose",
+      message: "hi",
+    });
+    expect(result.isError).toBeUndefined();
+    await until(() => notices.length === 1);
+  });
+
+  test("a resume counts against the live-agent limit", async () => {
+    const { call, notices } = setup({ background: { maxTotal: 1 } });
+    await call("Agent", agentParams());
+    await call(
+      "Agent",
+      agentParams({ prompt: "slow", run_in_background: true }),
+    );
+    const result = await call("SendMessage", { to: "agent-1", message: "hi" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("Too many subagents (1)");
+    await until(() => notices.length === 1);
+  });
+
+  test("ids are forgotten at shutdown and the session directory is removed", async () => {
+    const { call, shutdown, log } = setup();
+    await call("Agent", agentParams());
+    const sessionDir = argOf(log()[0], "--session-dir") ?? "";
+    expect(existsSync(sessionDir)).toBe(true);
+    shutdown();
+    expect(existsSync(sessionDir)).toBe(false);
+    const result = await call("SendMessage", { to: "agent-1", message: "hi" });
+    expect(result.content[0]?.text).toBe(
+      "Unknown agent: agent-1. Known agents: none.",
+    );
+  });
+});
