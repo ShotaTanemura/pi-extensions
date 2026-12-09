@@ -19,8 +19,6 @@ const PLAN_MODE_SAFE_TOOLS = new Set([
 
 const PLAN_MODE_UNSAFE_TOOLS = new Set(["codemode", "tool_search"]);
 
-// Plan mode can hand work to a subagent, but the child process does not load
-// this extension. Keep the child to tools that cannot change the repository.
 const PLAN_MODE_CHILD_TOOLS = new Set(["read", "grep", "find", "ls", "Skill"]);
 
 interface SessionEntryLike {

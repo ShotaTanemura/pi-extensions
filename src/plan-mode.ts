@@ -30,6 +30,8 @@ import {
 } from "./plan-mode-state.ts";
 import { sanitizeInline, sanitizeMultiline } from "./sanitize.ts";
 
+const MAX_PLAN_CHARS = 100_000;
+
 const APPROVE = "Approve and start implementing";
 const APPROVE_AND_SAVE = "Approve, save plan.md, and start implementing";
 const EDIT_PLAN = "Edit the plan";
@@ -37,7 +39,7 @@ const KEEP_PLANNING = "Keep planning";
 
 const ExitPlanModeParams = Type.Object({
   plan: Type.String({
-    maxLength: 100_000,
+    maxLength: MAX_PLAN_CHARS,
     description:
       "The complete Markdown implementation plan. It must name the files that change, the order of work, the risks, and the tests or commands that prove the change.",
   }),
@@ -354,7 +356,7 @@ export function registerPlanMode(pi: ExtensionAPI): void {
         return errorResult("Plan approval was cancelled.");
       }
 
-      const plan = sanitizeMultiline(params.plan, 100_000).trim();
+      const plan = sanitizeMultiline(params.plan, MAX_PLAN_CHARS).trim();
       if (plan.length === 0) {
         return errorResult(
           "The plan was empty. Write the complete plan first.",
@@ -413,7 +415,7 @@ export function registerPlanMode(pi: ExtensionAPI): void {
               type: "text",
               text: `The user edited the plan. Plan mode remains active. Revise the plan using their edits and call ExitPlanMode again.\n\nEdited plan:\n${sanitizeMultiline(
                 edited,
-                100_000,
+                MAX_PLAN_CHARS,
               ).trim()}`,
             },
           ],
@@ -474,7 +476,7 @@ export function registerPlanMode(pi: ExtensionAPI): void {
     renderCall(args, theme) {
       const plan =
         typeof args.plan === "string"
-          ? sanitizeMultiline(args.plan, 100_000).trim()
+          ? sanitizeMultiline(args.plan, MAX_PLAN_CHARS).trim()
           : "";
       const title = /^#\s+(.+)$/m.exec(plan)?.[1];
       const container = new Container();

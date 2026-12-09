@@ -302,6 +302,23 @@ describe("read-only bash commands", () => {
     }
   });
 
+  test("blocks abbreviated git write options", () => {
+    const blocked = [
+      "git branch --del oldbranch",
+      "git branch --mov a b",
+      "git tag --dele v1",
+      "git config --unset-a key",
+      "git config --ed",
+      "git symbolic-ref --del HEAD",
+    ];
+    for (const command of blocked) {
+      expect(allowed(command)).toBe(false);
+    }
+    expect(allowed("git branch --contains HEAD")).toBe(true);
+    expect(allowed("git tag --list 'v*'")).toBe(true);
+    expect(allowed("git config --get user.name")).toBe(true);
+  });
+
   test("blocks git stash write options like other git inspection", () => {
     expect(allowed("git stash show --output=out.txt")).toBe(false);
     expect(allowed("git stash list --output out.txt")).toBe(false);

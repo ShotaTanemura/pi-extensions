@@ -1,12 +1,3 @@
-/**
- * Read-only bash gate for plan mode.
- *
- * This is deliberately conservative. It understands enough shell syntax to
- * reject command substitution, subshells, output redirection, and chained
- * commands, then checks every remaining command against a read-only allowlist.
- * It is a guardrail, not a sandbox: keep it strict rather than clever.
- */
-
 type BashVerdict = { allowed: true } | { allowed: false; reason: string };
 
 const ALLOW = { allowed: true } as const;
@@ -147,6 +138,39 @@ const GIT_WRITE_FLAGS = new Set([
   "--upload-pack",
   "--exec",
 ]);
+
+const GIT_CONFIG_WRITE_FLAGS = new Set([
+  "--add",
+  "--unset",
+  "--unset-all",
+  "--replace-all",
+  "--rename-section",
+  "--remove-section",
+  "-e",
+  "--edit",
+]);
+
+const GIT_BRANCH_WRITE_FLAGS = new Set([
+  "-d",
+  "-D",
+  "-m",
+  "-M",
+  "-c",
+  "-C",
+  "-u",
+  "--delete",
+  "--move",
+  "--copy",
+  "--set-upstream-to",
+  "--unset-upstream",
+  "--edit-description",
+  "--track",
+  "--no-track",
+  "--create-reflog",
+  "--force",
+]);
+
+const GIT_SYMBOLIC_REF_WRITE_FLAGS = new Set(["-d", "--delete"]);
 
 const GIT_TAG_WRITE_FLAGS = new Set([
   "-d",
@@ -526,11 +550,18 @@ function countPositionals(args: string[], valueFlags: Set<string>): number {
   return count;
 }
 
+const shortLettersCache = new WeakMap<Set<string>, string>();
+
 function shortFlagLetters(flags: Set<string>): string {
-  return [...flags]
-    .filter((flag) => /^-[^-]$/.test(flag))
-    .map((flag) => flag.slice(1))
-    .join("");
+  let letters = shortLettersCache.get(flags);
+  if (letters === undefined) {
+    letters = [...flags]
+      .filter((flag) => /^-[^-]$/.test(flag))
+      .map((flag) => flag.slice(1))
+      .join("");
+    shortLettersCache.set(flags, letters);
+  }
+  return letters;
 }
 
 function matchFlag(arg: string, flags: Set<string>): string | undefined {
@@ -559,6 +590,23 @@ function checkVersionOnly(name: string, args: string[]): BashVerdict {
         `${name} only with ${allowed.join(" or ")} is read-only in plan mode`,
       );
 }
+
+const PACKAGE_READ_ONLY_SUBCOMMANDS = new Set([
+  "audit",
+  "explain",
+  "info",
+  "list",
+  "ls",
+  "outdated",
+  "root",
+  "search",
+  "view",
+  "why",
+  "bin",
+  "prefix",
+  "help",
+  "doctor",
+]);
 
 function checkPackageManager(name: string, args: string[]): BashVerdict {
   const sub = args[0];
@@ -589,23 +637,7 @@ function checkPackageManager(name: string, args: string[]): BashVerdict {
       "only bun --version and bun pm read-only subcommands are allowed",
     );
   }
-  const readOnly = new Set([
-    "audit",
-    "explain",
-    "info",
-    "list",
-    "ls",
-    "outdated",
-    "root",
-    "search",
-    "view",
-    "why",
-    "bin",
-    "prefix",
-    "help",
-    "doctor",
-  ]);
-  if (readOnly.has(sub)) {
+  if (PACKAGE_READ_ONLY_SUBCOMMANDS.has(sub)) {
     if (
       sub === "audit" &&
       args.slice(1).some((arg) => arg === "fix" || arg === "--fix")
@@ -701,16 +733,7 @@ function checkGit(args: string[]): BashVerdict {
   }
   if (sub === "config") {
     const writeFlag = subArgs.find((arg) =>
-      [
-        "--add",
-        "--unset",
-        "--unset-all",
-        "--replace-all",
-        "--rename-section",
-        "--remove-section",
-        "-e",
-        "--edit",
-      ].some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
+      matchFlag(arg, GIT_CONFIG_WRITE_FLAGS),
     );
     if (writeFlag) {
       return deny(`git config ${writeFlag} changes repository config`);
@@ -736,25 +759,7 @@ function checkGit(args: string[]): BashVerdict {
   }
   if (sub === "branch") {
     const unsafeFlag = subArgs.find((arg) =>
-      [
-        "-d",
-        "-D",
-        "-m",
-        "-M",
-        "-c",
-        "-C",
-        "-u",
-        "--delete",
-        "--move",
-        "--copy",
-        "--set-upstream-to",
-        "--unset-upstream",
-        "--edit-description",
-        "--track",
-        "--no-track",
-        "--create-reflog",
-        "--force",
-      ].some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
+      matchFlag(arg, GIT_BRANCH_WRITE_FLAGS),
     );
     if (unsafeFlag) {
       return deny(`git branch ${unsafeFlag} changes branches`);
@@ -777,9 +782,7 @@ function checkGit(args: string[]): BashVerdict {
   }
   if (sub === "tag") {
     const unsafeFlag = subArgs.find((arg) =>
-      [...GIT_TAG_WRITE_FLAGS].some(
-        (flag) => arg === flag || arg.startsWith(`${flag}=`),
-      ),
+      matchFlag(arg, GIT_TAG_WRITE_FLAGS),
     );
     if (unsafeFlag) {
       return deny(`git tag ${unsafeFlag} changes tags`);
@@ -800,8 +803,8 @@ function checkGit(args: string[]): BashVerdict {
       : deny("only 'git tag --list' is read-only");
   }
   if (sub === "symbolic-ref") {
-    const unsafeFlag = subArgs.find(
-      (arg) => arg === "-d" || arg === "--delete",
+    const unsafeFlag = subArgs.find((arg) =>
+      matchFlag(arg, GIT_SYMBOLIC_REF_WRITE_FLAGS),
     );
     if (unsafeFlag) {
       return deny(`git symbolic-ref ${unsafeFlag} deletes a symbolic ref`);
@@ -833,9 +836,8 @@ function checkFind(args: string[]): BashVerdict {
     : ALLOW;
 }
 
-// A leading -X is exempt here because checkCurl validates it with its method.
-function curlWriteFlag(arg: string): string | undefined {
-  return arg.startsWith("-X") ? undefined : matchFlag(arg, CURL_WRITE_FLAGS);
+function isReadMethod(method: string): boolean {
+  return ["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 }
 
 function checkCurl(args: string[]): BashVerdict {
@@ -851,35 +853,46 @@ function checkCurl(args: string[]): BashVerdict {
         "curl --write-out can write files (%output{} or an @format file)",
       );
     }
-    const writeFlag = curlWriteFlag(arg);
-    if (writeFlag) {
-      return deny(`curl ${writeFlag} can write files or send data`);
-    }
     const longName = arg.startsWith("--") ? (arg.split("=", 1)[0] ?? arg) : "";
-    const isRequest = longName.length >= 5 && "--request".startsWith(longName);
-    if (arg === "-X" || (isRequest && !arg.includes("="))) {
-      const method = (args[index + 1] ?? "").toUpperCase();
-      if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+    const isRequestFlag =
+      longName.length >= 5 && "--request".startsWith(longName);
+    if (arg === "-X" || (isRequestFlag && !arg.includes("="))) {
+      const method = args[index + 1] ?? "";
+      if (!isReadMethod(method)) {
         return deny(`curl ${arg} ${method || "(missing)"} is not read-only`);
       }
       index += 1;
       continue;
     }
-    if (arg.startsWith("-X") && arg !== "-X") {
-      const method = arg.slice(2).toUpperCase();
-      if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+    if (arg.startsWith("-X") || isRequestFlag) {
+      const method = isRequestFlag
+        ? arg.slice(arg.indexOf("=") + 1)
+        : arg.slice(2);
+      if (!isReadMethod(method)) {
         return deny(`curl ${arg} is not read-only`);
       }
+      continue;
     }
-    if (isRequest) {
-      const method = arg.slice(arg.indexOf("=") + 1).toUpperCase();
-      if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
-        return deny(`curl ${arg} is not read-only`);
-      }
+    const writeFlag = matchFlag(arg, CURL_WRITE_FLAGS);
+    if (writeFlag) {
+      return deny(`curl ${writeFlag} can write files or send data`);
     }
   }
   return ALLOW;
 }
+
+const FLAG_CHECKS = new Map([
+  ["sort", SORT_WRITE_FLAGS],
+  ["diff", DIFF_WRITE_FLAGS],
+  ["tree", TREE_WRITE_FLAGS],
+  ["fd", FD_EXEC_FLAGS],
+  ["rg", RG_EXEC_FLAGS],
+  ["bat", BAT_WRITE_FLAGS],
+  ["date", DATE_WRITE_FLAGS],
+  ["hostname", HOSTNAME_WRITE_FLAGS],
+  ["tail", TAIL_FOLLOW_FLAGS],
+  ["file", FILE_WRITE_FLAGS],
+]);
 
 function checkCommand(name: string, args: string[]): BashVerdict {
   if (VERSION_ONLY_COMMANDS.has(name)) return checkVersionOnly(name, args);
@@ -887,20 +900,8 @@ function checkCommand(name: string, args: string[]): BashVerdict {
   if (name === "git") return checkGit(args);
   if (name === "find") return checkFind(args);
 
-  const flagChecks: [string, Set<string>][] = [
-    ["sort", SORT_WRITE_FLAGS],
-    ["diff", DIFF_WRITE_FLAGS],
-    ["tree", TREE_WRITE_FLAGS],
-    ["fd", FD_EXEC_FLAGS],
-    ["rg", RG_EXEC_FLAGS],
-    ["bat", BAT_WRITE_FLAGS],
-    ["date", DATE_WRITE_FLAGS],
-    ["hostname", HOSTNAME_WRITE_FLAGS],
-    ["tail", TAIL_FOLLOW_FLAGS],
-    ["file", FILE_WRITE_FLAGS],
-  ];
-  for (const [command, flags] of flagChecks) {
-    if (name !== command) continue;
+  const flags = FLAG_CHECKS.get(name);
+  if (flags) {
     const flag = hasAnyFlag(args, flags);
     if (flag) return deny(`${name} ${flag} is not read-only in plan mode`);
   }
