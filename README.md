@@ -21,11 +21,15 @@ Built-in agents:
 
 - `Explore` is read-only (`read`, `grep`, `find`, `ls`).
 - `general-purpose` inherits the parent's active tools.
-- `me-agent` reads the me-mode skill before working.
-- `comment-sicko` is a read-only review agent.
 
-`me-stack:` prefixes are accepted, so `me-stack:me-agent` resolves to
-`me-agent`. User agents load from `~/.pi/agent/agents/*.md`. Project agents
+A `<plugin>:<name>` reference resolves by plugin name. An agent carries a
+`plugin` when `loadAgentsFromDir` is given one, and `acme:reviewer` then finds
+the `reviewer` loaded for `acme`. The built-in discovery paths below pass no
+plugin yet, so every agent they load matches any prefix, as the built-ins do.
+Skills resolve a prefix against the skill's source or directory, and use it to
+break ties between skills of the same name.
+
+User agents load from `~/.pi/agent/agents/*.md`. Project agents
 load from `.pi/agents/*.md` only when the project is trusted, and cannot
 shadow built-in or user agents.
 
@@ -138,7 +142,8 @@ domain-modeling remain separate skill sources.
 Supported:
 
 - `Skill`, `AskUserQuestion`, `TodoWrite`, `Agent`.
-- `me-stack:` agent prefixes and `/me-grill` style command aliases.
+- `<plugin>:<name>` prefixes for agents and skills, and `/me-grill` style
+  command aliases.
 - `isolation: "worktree"` and bounded background agents.
 - Role words `opus`, `sonnet`, and `haiku` as provider-agnostic role aliases.
 
@@ -150,6 +155,13 @@ Not yet mapped:
 - Claude-only agent frontmatter fields such as `background` are ignored.
 - Claude tool names in agent frontmatter (`Read`, `Grep`, `Glob`) are not
   mapped to Pi names yet; use Pi names (`read`, `grep`, `find`, `ls`).
+
+### Supported mechanics
+
+`MECHANICS`, exported from `index.ts`, lists each Claude Code mechanic with a
+status of `full`, `partial`, or `missing`. `bun run mechanics` prints the same
+list as JSON, so another repository's lint can check which mechanics a skill
+may rely on.
 
 ## Development
 

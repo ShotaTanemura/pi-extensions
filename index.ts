@@ -6,6 +6,8 @@ import { rewriteSkillAlias } from "./src/input-aliases.ts";
 import { registerSkillTool } from "./src/skill-tool.ts";
 import { registerTodoWrite } from "./src/todo-write.ts";
 
+export { MECHANICS } from "./src/mechanics.ts";
+
 export default function claudeCompat(pi: ExtensionAPI): void {
   registerSkillTool(pi);
   registerAskUserQuestion(pi);

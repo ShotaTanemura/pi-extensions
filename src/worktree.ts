@@ -120,7 +120,14 @@ export function createAgentWorktree(cwd: string, label: string): WorktreeInfo {
 }
 
 export function worktreeCwd(info: WorktreeInfo, originalCwd: string): string {
-  const relative = path.relative(info.repoRoot, originalCwd);
+  // git reports repoRoot with symlinks resolved, so resolve the cwd the same way.
+  let cwd: string;
+  try {
+    cwd = fs.realpathSync(originalCwd);
+  } catch {
+    return info.path;
+  }
+  const relative = path.relative(info.repoRoot, cwd);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
     return info.path;
   const candidate = path.join(info.path, relative);
