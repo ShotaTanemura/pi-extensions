@@ -10,6 +10,16 @@ It provides the subset of Claude Code tools that personal skills such as
 - `TodoWrite`
 - `Agent`
 
+The tools start inactive, so a plain Pi session shows only Pi's own tools and
+carries none of their prompt text. All four switch on, and stay on for the rest
+of the session, once a skill loads. A skill loads when you type `/skill:name`
+(or one of the Claude-style aliases such as `/how`) for a skill Pi has
+discovered, or when the model reads a discovered skill's `SKILL.md`. Any skill
+triggers this, not only skills from a plugin. Activation is re-applied after
+`/tree` and compaction. Child agent processes keep their
+`--tools` and `--exclude-tools` fences, because Pi never registers a fenced
+tool, so activation cannot reopen it.
+
 The package is intentionally provider-agnostic. It does not depend on Claude
 models. Role words such as `opus`, `sonnet`, and `haiku` are treated as
 configurable role aliases and default to the active Pi session model.
