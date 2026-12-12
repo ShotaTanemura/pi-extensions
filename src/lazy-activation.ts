@@ -9,7 +9,13 @@ import {
 import { rewriteSkillAlias } from "./input-aliases.ts";
 import { listSkills } from "./skill-tool.ts";
 
-const LAZY_TOOLS = ["Skill", "AskUserQuestion", "Agent", "TodoWrite"] as const;
+const LAZY_TOOLS = [
+  "Skill",
+  "AskUserQuestion",
+  "Agent",
+  "SendMessage",
+  "TodoWrite",
+] as const;
 
 function isSkillCommand(pi: ExtensionAPI, text: string): boolean {
   const name = /^\/(skill:[^ ]*)/.exec(text)?.[1];

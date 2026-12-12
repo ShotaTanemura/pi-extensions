@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 
 import claudeCompat from "../index.ts";
 
-const CLAUDE_TOOLS = ["Skill", "AskUserQuestion", "Agent", "TodoWrite"];
+const CLAUDE_TOOLS = [
+  "Skill",
+  "AskUserQuestion",
+  "Agent",
+  "SendMessage",
+  "TodoWrite",
+];
 const SKILL_PATH = "/skills/grilling/SKILL.md";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -61,7 +67,7 @@ const hasClaudeTools = (active: string[]) =>
   CLAUDE_TOOLS.every((tool) => active.includes(tool));
 
 describe("lazy tool activation", () => {
-  test("a fresh session has none of the four tools active", () => {
+  test("a fresh session has none of the five tools active", () => {
     expect(fakePi().active()).toEqual(["read", "bash"]);
   });
 

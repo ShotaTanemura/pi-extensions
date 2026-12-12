@@ -15,11 +15,15 @@ export const MECHANICS = [
   },
   { name: "Agent run_in_background", status: "full" },
   { name: "Agent isolation worktree", status: "full" },
-  { name: "Agent resume and SendMessage", status: "missing" },
+  {
+    name: "Agent resume and SendMessage",
+    status: "partial",
+    note: "every Agent result and /agents show an id, and SendMessage resumes a finished agent on its pi session, definition and model; a message to a running agent returns an error because the child runs in print mode with stdin closed, so steering would need a move to pi RPC mode",
+  },
   {
     name: "nested agents",
     status: "missing",
-    note: "child processes run without the Agent tool",
+    note: "child processes run without the Agent and SendMessage tools",
   },
   {
     name: "plugin agents discovery",

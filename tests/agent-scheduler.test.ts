@@ -17,6 +17,8 @@ const agent: AgentDefinition = {
 
 function request(name: string): Omit<AgentRunRequest, "signal" | "timeoutMs"> {
   return {
+    agentId: `agent-${name}`,
+    sessionDir: "/tmp",
     agent: { ...agent, name },
     prompt: "task",
     cwd: "/tmp",

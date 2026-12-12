@@ -1,3 +1,7 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
 import type { Usage } from "@earendil-works/pi-ai";
 import { StringEnum } from "@earendil-works/pi-ai";
 import type {
@@ -16,6 +20,7 @@ import {
 import {
   type AgentRunRequest,
   type AgentRunResult,
+  CHILD_EXCLUDED_TOOLS,
   runAgentProcess,
 } from "./agent-runner.ts";
 import { AgentScheduler, type AgentTask } from "./agent-scheduler.ts";
@@ -74,6 +79,29 @@ const AgentParams = Type.Object({
   ),
 });
 
+const SendMessageParams = Type.Object({
+  to: Type.String({
+    maxLength: 200,
+    description:
+      "Agent id from an Agent result or /agents, or an agent name when only one agent has it",
+  }),
+  message: Type.String({
+    maxLength: 100_000,
+    description: "What the agent should do next",
+  }),
+});
+
+type AgentSpawn = Omit<
+  AgentRunRequest,
+  "signal" | "timeoutMs" | "agentId" | "sessionDir"
+>;
+
+interface AgentRecord {
+  request: Omit<AgentRunRequest, "signal" | "timeoutMs">;
+  running: boolean;
+  resumed: boolean;
+}
+
 interface AgentDetails {
   agent: string;
   mode: "foreground" | "background";
@@ -92,18 +120,35 @@ interface AgentDetails {
 
 interface ResolvedRequest {
   agent?: AgentDefinition | undefined;
-  request?: Omit<AgentRunRequest, "signal" | "timeoutMs"> | undefined;
+  request?: AgentSpawn | undefined;
   note?: string | undefined;
   error?: string | undefined;
   worktreeRequested?: boolean | undefined;
+}
+
+function failedResult(agent: string, error: string) {
+  return {
+    content: [{ type: "text" as const, text: sanitizeInline(error, 4000) }],
+    details: {
+      agent,
+      mode: "background",
+      status: "failed",
+      turns: 0,
+      toolCalls: 0,
+      durationMs: 0,
+      error,
+    } satisfies AgentDetails,
+    isError: true,
+  };
 }
 
 export function childToolList(
   agent: AgentDefinition,
   activeTools: string[],
 ): string[] | undefined {
-  const excluded = new Set(["AskUserQuestion", "TodoWrite", "Agent"]);
-  const parentTools = activeTools.filter((tool) => !excluded.has(tool));
+  const parentTools = activeTools.filter(
+    (tool) => !CHILD_EXCLUDED_TOOLS.includes(tool),
+  );
   return agent.tools ?? parentTools;
 }
 
@@ -128,6 +173,7 @@ export function resultText(
   result: AgentRunResult,
   note?: string,
   worktree?: WorktreeInfo,
+  id?: string,
 ): string {
   const status = result.status;
   const header = `${agentName}: ${status}`;
@@ -144,10 +190,11 @@ export function resultText(
       ? ""
       : `\n\nError: ${sanitizeInline(result.error ?? result.output, 4000)}${result.stderr ? `\nstderr: ${sanitizeInline(result.stderr, 2000)}` : ""}`;
   const noteText = note ? `\n\nNote: ${sanitizeInline(note, 2000)}` : "";
+  const idText = id ? `\nAgent id: ${id}` : "";
   const worktreeText = worktree
     ? `\nWorktree: ${sanitizeInline(worktree.path, 1000)} (${sanitizeInline(worktree.branch, 300)})`
     : "";
-  return `${header}${meta}${noteText}${worktreeText}${error ? `\n${error}` : ""}\n\n${sanitizeMultiline(result.output, 100_000)}`;
+  return `${header}${meta}${idText}${noteText}${worktreeText}${error ? `\n${error}` : ""}\n\n${sanitizeMultiline(result.output, 100_000)}`;
 }
 
 function resolveRequest(
@@ -231,6 +278,36 @@ function detailsFor(
   };
 }
 
+function findAgent(
+  records: Map<string, AgentRecord>,
+  to: string,
+): { id: string; record: AgentRecord } | { error: string } {
+  const target = to.trim();
+  const exact = records.get(target);
+  if (exact) return { id: target, record: exact };
+  const named = [...records].filter(
+    ([, record]) =>
+      record.request.agent.name.toLowerCase() === target.toLowerCase(),
+  );
+  const [only] = named;
+  if (only && named.length === 1) return { id: only[0], record: only[1] };
+  const shown = sanitizeInline(target, 200);
+  if (named.length > 1)
+    return {
+      error: `${shown} matches ${named.length} agents (${named.map(([id]) => id).join(", ")}). Send to one agent id.`,
+    };
+  const known = [...records.keys()].join(", ") || "none";
+  return { error: `Unknown agent: ${shown}. Known agents: ${known}.` };
+}
+
+function hasSessionFile(sessionDir: string, id: string): boolean {
+  try {
+    return fs.readdirSync(sessionDir).some((f) => f.endsWith(`_${id}.jsonl`));
+  } catch {
+    return false;
+  }
+}
+
 function notificationText(task: AgentTask): string {
   const agent = task.request.agent.name;
   const result = task.result;
@@ -257,10 +334,22 @@ export function registerAgent(pi: ExtensionAPI): void {
   let currentSessionId: string | undefined;
   let shuttingDown = false;
   const rotation: RoleRotation = new Map();
+  const records = new Map<string, AgentRecord>();
+  let counter = 0;
+  let sessionDir: string | undefined;
+
+  const childSessionDir = (): string =>
+    (sessionDir ??= fs.mkdtempSync(
+      path.join(os.tmpdir(), "pi-agent-sessions-"),
+    ));
 
   const notifyCompletion = (task: AgentTask): void => {
-    if (task.request.worktree && task.startedAt === undefined) {
-      removeAgentWorktree(task.request.worktree);
+    const record = records.get(task.id);
+    if (record) record.running = false;
+    if (!record?.resumed && !task.result?.turns) {
+      records.delete(task.id);
+      if (task.request.worktree && task.startedAt === undefined)
+        removeAgentWorktree(task.request.worktree);
     }
     if (shuttingDown) return;
     if (
@@ -304,6 +393,7 @@ export function registerAgent(pi: ExtensionAPI): void {
   pi.on("session_start", async (_event, ctx) => {
     scheduler.killAll();
     rotation.clear();
+    records.clear();
     const { config, problems } = loadCompatConfig();
     const report = [...problems, ...registryProblems(ctx, config)];
     if (report.length > 0)
@@ -317,6 +407,9 @@ export function registerAgent(pi: ExtensionAPI): void {
   pi.on("session_shutdown", async () => {
     shuttingDown = true;
     scheduler.shutdown();
+    records.clear();
+    if (sessionDir) fs.rmSync(sessionDir, { recursive: true, force: true });
+    sessionDir = undefined;
   });
 
   pi.registerTool({
@@ -324,7 +417,7 @@ export function registerAgent(pi: ExtensionAPI): void {
     defaultActive: false,
     label: "Agent",
     description:
-      "Delegate a task to a subagent that runs in the current working directory, or in an isolated git worktree when isolation is worktree. Use Explore for read-only fact finding, general-purpose for normal work. Background agents notify you when they finish.",
+      "Delegate a task to a subagent that runs in the current working directory, or in an isolated git worktree when isolation is worktree. Use Explore for read-only fact finding, general-purpose for normal work. The result of an agent that ran carries an agent id for SendMessage. Background agents notify you when they finish.",
     promptSnippet:
       "Delegate a task to a subagent, optionally in the background or an isolated worktree",
     promptGuidelines: [
@@ -409,37 +502,29 @@ export function registerAgent(pi: ExtensionAPI): void {
         }
       }
 
+      const request = {
+        ...resolved.request,
+        agentId: `agent-${++counter}`,
+        sessionDir: childSessionDir(),
+      };
+
       if (params.run_in_background) {
         const task = scheduler.enqueue(
-          resolved.request,
+          request,
           ctx.sessionManager.getSessionId(),
         );
         if ("error" in task) {
-          if (resolved.request.worktree)
-            removeAgentWorktree(resolved.request.worktree);
-          return {
-            content: [{ type: "text", text: task.error }],
-            details: {
-              agent: resolved.agent.name,
-              mode: "background",
-              status: "failed",
-              turns: 0,
-              toolCalls: 0,
-              durationMs: 0,
-              error: task.error,
-            } satisfies AgentDetails,
-            isError: true,
-          };
+          if (request.worktree) removeAgentWorktree(request.worktree);
+          return failedResult(resolved.agent.name, task.error);
         }
+        records.set(task.id, { request, running: true, resumed: false });
         const text = [
           `Agent ${task.id} (${resolved.agent.name}) started in the background.`,
           `Status: ${task.status}. You will be notified when it finishes.`,
-          resolved.request.model
-            ? `Model: ${resolved.request.model}`
-            : undefined,
+          request.model ? `Model: ${request.model}` : undefined,
           resolved.note ? `Note: ${resolved.note}` : undefined,
-          resolved.request.worktree
-            ? `Worktree: ${sanitizeInline(resolved.request.worktree.path, 1000)} (${sanitizeInline(resolved.request.worktree.branch, 300)})`
+          request.worktree
+            ? `Worktree: ${sanitizeInline(request.worktree.path, 1000)} (${sanitizeInline(request.worktree.branch, 300)})`
             : undefined,
         ]
           .filter((line): line is string => Boolean(line))
@@ -451,22 +536,35 @@ export function registerAgent(pi: ExtensionAPI): void {
             mode: "background",
             status: task.status,
             taskId: task.id,
-            model: resolved.request.model,
+            model: request.model,
             turns: 0,
             toolCalls: 0,
             durationMs: 0,
             note: resolved.note,
-            worktreePath: resolved.request.worktree?.path,
-            worktreeBranch: resolved.request.worktree?.branch,
+            worktreePath: request.worktree?.path,
+            worktreeBranch: request.worktree?.branch,
           } satisfies AgentDetails,
         };
       }
 
-      const result = await runAgentProcess({
-        ...resolved.request,
-        signal,
-        timeoutMs: limits.timeoutMs,
-      });
+      const record: AgentRecord = { request, running: true, resumed: false };
+      records.set(request.agentId, record);
+      let result: AgentRunResult;
+      try {
+        result = await runAgentProcess({
+          ...request,
+          signal,
+          timeoutMs: limits.timeoutMs,
+        });
+      } catch (error) {
+        records.delete(request.agentId);
+        throw error;
+      } finally {
+        record.running = false;
+      }
+      const resumable = result.turns > 0;
+      if (!resumable) records.delete(request.agentId);
+      const agentId = resumable ? request.agentId : undefined;
       return {
         content: [
           {
@@ -475,7 +573,8 @@ export function registerAgent(pi: ExtensionAPI): void {
               resolved.agent.name,
               result,
               resolved.note,
-              resolved.request.worktree,
+              request.worktree,
+              agentId,
             ),
           },
         ],
@@ -484,8 +583,8 @@ export function registerAgent(pi: ExtensionAPI): void {
           "foreground",
           result,
           resolved.note,
-          undefined,
-          resolved.request.worktree,
+          agentId,
+          request.worktree,
         ),
         usage: result.usage,
         ...(result.status === "completed" ? {} : { isError: true }),
@@ -555,28 +654,95 @@ export function registerAgent(pi: ExtensionAPI): void {
     },
   });
 
-  pi.registerCommand("agents", {
-    description: "List or cancel background subagents",
-    handler: async (_args, ctx) => {
-      const tasks = scheduler
-        .list()
-        .filter(
-          (task) => task.status === "queued" || task.status === "running",
+  pi.registerTool({
+    name: "SendMessage",
+    defaultActive: false,
+    label: "SendMessage",
+    description:
+      "Continue an earlier subagent by id with a new message. A finished agent resumes in the background with its session, definition and model, and you are notified when it finishes. A running agent cannot take a message and returns an error.",
+    promptSnippet: "Continue an earlier subagent by id",
+    promptGuidelines: [
+      "Use SendMessage with the agent id from an Agent result to give a finished agent more work while keeping its context. Wait for a running agent's completion notice first.",
+    ],
+    parameters: SendMessageParams,
+    executionMode: "sequential",
+    exposure: "model-only",
+
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const fail = (error: string) =>
+        failedResult(sanitizeInline(params.to, 200), error);
+
+      if (signal?.aborted)
+        return fail("SendMessage was cancelled before starting.");
+      const found = findAgent(records, params.to);
+      if ("error" in found) return fail(found.error);
+      const { id, record } = found;
+      if (record.running)
+        return fail(
+          `Agent ${id} is still running. This runtime cannot deliver a message to a running agent. Wait for its completion notice, then send again.`,
         );
-      if (tasks.length === 0) {
-        ctx.ui.notify("No background agents are running.", "info");
+      if (!hasSessionFile(record.request.sessionDir, id)) {
+        records.delete(id);
+        return fail(`Agent ${id} has no session file left to resume.`);
+      }
+
+      const task = scheduler.enqueue(
+        {
+          ...record.request,
+          prompt: params.message,
+          thinkingLevel: ctx.thinkingLevel,
+          approve: ctx.isProjectTrusted(),
+        },
+        ctx.sessionManager.getSessionId(),
+      );
+      if ("error" in task) return fail(task.error);
+      record.running = true;
+      record.resumed = true;
+
+      const agent = record.request.agent.name;
+      const text = [
+        `Agent ${id} (${agent}) resumed in the background.`,
+        `Status: ${task.status}. You will be notified when it finishes.`,
+        record.request.model ? `Model: ${record.request.model}` : undefined,
+        `Cwd: ${sanitizeInline(record.request.cwd, 1000)}`,
+      ]
+        .filter((line): line is string => Boolean(line))
+        .join("\n");
+      return {
+        content: [{ type: "text", text }],
+        details: {
+          agent,
+          mode: "background",
+          status: task.status,
+          taskId: id,
+          model: record.request.model,
+          turns: 0,
+          toolCalls: 0,
+          durationMs: 0,
+        } satisfies AgentDetails,
+      };
+    },
+  });
+
+  pi.registerCommand("agents", {
+    description: "List agents, or cancel running background ones",
+    handler: async (_args, ctx) => {
+      if (records.size === 0) {
+        ctx.ui.notify("No agents have run in this session.", "info");
         return;
       }
       const now = Date.now();
-      const lines = tasks.map((task) => {
-        const elapsed = formatDuration(
-          now - (task.startedAt ?? task.createdAt),
-        );
-        const worktree = task.request.worktree
-          ? ` · ${task.request.worktree.path}`
+      const lines = [...records].map(([id, record]) => {
+        const task = scheduler.get(id);
+        const status = task?.status ?? (record.running ? "running" : "idle");
+        const elapsed = task
+          ? ` · ${formatDuration(now - (task.startedAt ?? task.createdAt))}`
           : "";
-        const model = task.request.model ? ` · ${task.request.model}` : "";
-        return `${task.id} · ${task.request.agent.name}${model} · ${task.status} · ${elapsed}${worktree}`;
+        const worktree = record.request.worktree
+          ? ` · ${record.request.worktree.path}`
+          : "";
+        const model = record.request.model ? ` · ${record.request.model}` : "";
+        return `${id} · ${record.request.agent.name}${model} · ${status}${elapsed}${worktree}`;
       });
       if (ctx.mode !== "tui") {
         ctx.ui.notify(lines.join("\n"), "info");

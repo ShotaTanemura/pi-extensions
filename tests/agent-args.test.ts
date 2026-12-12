@@ -4,9 +4,12 @@ import type { AgentDefinition } from "../src/agent-definitions.ts";
 import { buildAgentArgs, emptyUsage } from "../src/agent-runner.ts";
 import { childToolList, resultText } from "../src/agent-tool.ts";
 
+const session = { sessionDir: "/sessions", sessionId: "agent-1" };
+
 describe("agent argv", () => {
   test("builds an explicit, non-interactive child invocation", () => {
     const args = buildAgentArgs({
+      ...session,
       model: "opencode/deepseek-v4.1-flash",
       thinkingLevel: "high",
       tools: ["read", "grep", "find", "ls"],
@@ -17,7 +20,10 @@ describe("agent argv", () => {
       "--mode",
       "json",
       "-p",
-      "--no-session",
+      "--session-dir",
+      "/sessions",
+      "--session-id",
+      "agent-1",
       "--model",
       "opencode/deepseek-v4.1-flash",
       "--thinking",
@@ -25,7 +31,7 @@ describe("agent argv", () => {
       "--tools",
       "read,grep,find,ls",
       "--exclude-tools",
-      "AskUserQuestion,TodoWrite,Agent",
+      "AskUserQuestion,TodoWrite,Agent,SendMessage",
       "--approve",
       "--append-system-prompt",
       "/tmp/prompt.md",
@@ -33,13 +39,13 @@ describe("agent argv", () => {
   });
 
   test("uses --no-approve when the parent is not trusted", () => {
-    const args = buildAgentArgs({ approve: false });
+    const args = buildAgentArgs({ ...session, approve: false });
     expect(args).toContain("--no-approve");
     expect(args).not.toContain("--approve");
   });
 
   test("omits optional model, thinking, tools, and prompt flags", () => {
-    const args = buildAgentArgs({ approve: false });
+    const args = buildAgentArgs({ ...session, approve: false });
     expect(args).not.toContain("--model");
     expect(args).not.toContain("--thinking");
     expect(args).not.toContain("--tools");
@@ -47,7 +53,12 @@ describe("agent argv", () => {
   });
 
   test("fails closed for an explicit empty tool list and restricted agents disable MCP", () => {
-    const args = buildAgentArgs({ tools: [], noMcp: true, approve: false });
+    const args = buildAgentArgs({
+      ...session,
+      tools: [],
+      noMcp: true,
+      approve: false,
+    });
     expect(args).toContain("--no-tools");
     expect(args).toContain("--no-mcp");
   });

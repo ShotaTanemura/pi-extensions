@@ -40,7 +40,6 @@ export class AgentScheduler {
   private readonly tasks = new Map<string, AgentTask>();
   private readonly queue: AgentTask[] = [];
   private active = 0;
-  private counter = 0;
 
   constructor(private readonly options: AgentSchedulerOptions) {}
 
@@ -54,7 +53,7 @@ export class AgentScheduler {
       };
     }
     const task: AgentTask = {
-      id: `agent-${++this.counter}`,
+      id: request.agentId,
       request,
       controller: new AbortController(),
       status: "queued",

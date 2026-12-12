@@ -15,7 +15,16 @@ const MAX_OUTPUT_LINES = 2000;
 const MAX_STDERR_BYTES = 8 * 1024;
 const MAX_LINE_BYTES = 4 * 1024 * 1024;
 
+export const CHILD_EXCLUDED_TOOLS: string[] = [
+  "AskUserQuestion",
+  "TodoWrite",
+  "Agent",
+  "SendMessage",
+];
+
 export interface AgentRunRequest {
+  agentId: string;
+  sessionDir: string;
   agent: AgentDefinition;
   prompt: string;
   model?: string | undefined;
@@ -45,6 +54,8 @@ export interface AgentRunResult {
 }
 
 export interface BuiltAgentArgs {
+  sessionDir: string;
+  sessionId: string;
   model?: string | undefined;
   thinkingLevel?: string | undefined;
   tools?: string[] | undefined;
@@ -93,14 +104,22 @@ function addUsage(total: Usage, raw: unknown): void {
 }
 
 export function buildAgentArgs(input: BuiltAgentArgs): string[] {
-  const args = ["--mode", "json", "-p", "--no-session"];
+  const args = [
+    "--mode",
+    "json",
+    "-p",
+    "--session-dir",
+    input.sessionDir,
+    "--session-id",
+    input.sessionId,
+  ];
   if (input.model) args.push("--model", input.model);
   if (input.thinkingLevel) args.push("--thinking", input.thinkingLevel);
   if (input.tools && input.tools.length > 0)
     args.push("--tools", input.tools.join(","));
   else if (input.tools && input.tools.length === 0) args.push("--no-tools");
   if (input.noMcp) args.push("--no-mcp");
-  args.push("--exclude-tools", "AskUserQuestion,TodoWrite,Agent");
+  args.push("--exclude-tools", CHILD_EXCLUDED_TOOLS.join(","));
   args.push(input.approve ? "--approve" : "--no-approve");
   if (input.promptPath) args.push("--append-system-prompt", input.promptPath);
   return args;
@@ -258,6 +277,8 @@ export async function runAgentProcess(
         noMcp: request.noMcp,
         promptPath,
         approve: request.approve,
+        sessionDir: request.sessionDir,
+        sessionId: request.agentId,
       }),
     ];
     const invocation = getPiInvocation(args);
