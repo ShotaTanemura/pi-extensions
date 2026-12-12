@@ -21,8 +21,9 @@ triggers this, not only skills from a plugin. Activation is re-applied after
 tool, so activation cannot reopen it.
 
 The package is intentionally provider-agnostic. It does not depend on Claude
-models. Role words such as `opus`, `sonnet`, and `haiku` are treated as
-configurable role aliases and default to the active Pi session model.
+models. The roles `judge`, `worker`, and `scout`, and the aliases `opus`,
+`sonnet`, and `haiku`, map to configurable model lists and default to the active
+Pi session model.
 
 ## Agent
 
@@ -94,23 +95,27 @@ shuts them down when the process exits.
 
 ### Model roles
 
-Role words map to roles, not to Claude model IDs:
+The `model` parameter of `Agent` takes a role or a `provider/model` ID:
 
-| Word     | Role     |
-| -------- | -------- |
-| `opus`   | judgment |
-| `sonnet` | worker   |
-| `haiku`  | explorer |
+| Role     | Alias    | Use                               |
+| -------- | -------- | --------------------------------- |
+| `judge`  | `opus`   | Prose, judgment, the hardest code |
+| `worker` | `sonnet` | Ordinary code, runners, explorers |
+| `scout`  | `haiku`  | Read-only fact finding            |
 
-Every role defaults to the active Pi model. Optional user-scope overrides live
-in `~/.pi/agent/claude-compat.json`:
+The aliases exist for Claude-style skills. They map to roles, not to Claude
+model IDs.
+
+Every role defaults to the active Pi model. To spread a role across vendors,
+map it to an ordered list of `provider/model` IDs in
+`~/.pi/agent/claude-compat.json`. A single string is a list of one.
 
 ```json
 {
   "models": {
-    "judgment": "opencode/deepseek-v4-pro",
-    "worker": "opencode/deepseek-v4.1-flash",
-    "explorer": "opencode/deepseek-v4.1-flash"
+    "judge": ["anthropic/claude-opus-4-5", "openai/gpt-5", "ollama/qwen3:32b"],
+    "worker": ["openai/gpt-5-mini", "ollama/qwen3:32b"],
+    "scout": "ollama/qwen3:32b"
   },
   "background": {
     "maxConcurrent": 2,
@@ -120,8 +125,28 @@ in `~/.pi/agent/claude-compat.json`:
 }
 ```
 
-The child is always launched with an explicit `provider/model`. An unavailable
-override falls back to the active model and reports the substitution.
+Spawns that use the same role take the list entries in order and wrap around.
+A panel of three `judge` members above runs on Anthropic, OpenAI, and the
+local model. Rotation is per Pi session, one counter per role, and `opus`
+shares the counter of `judge`. The counter restarts at the first entry when a
+session starts. A panel needs no batch marker, because consecutive spawns of
+one role are consecutive list entries. Spawns of other roles, or from other
+work in the same session, also advance the counter, so interleaving shifts
+which member gets which model but never leaves the list.
+
+A model with no API key or login, or one the registry does not know, is skipped
+and the next entry is used. The result notes the skip. If every entry is
+unavailable, the child runs on the active model and the result says so.
+
+The tool result, the background completion notice, and `/agents` show the
+`provider/model` that each child was launched with, so a panel's spread is
+visible. Pi checks the config at session start and warns about invalid JSON,
+unknown role keys, entries that are not `provider/model`, entries missing from
+the model registry, and entries with no credentials.
+
+The old keys `judgment` and `explorer` still work as `judge` and `scout`, and
+the warning asks you to rename them. If both an old key and its new key are set,
+the new key wins.
 
 ## Nix and dotfiles integration
 
@@ -177,7 +202,7 @@ Supported:
 - `<plugin>:<name>` prefixes for agents and skills, and `/me-grill` style
   command aliases.
 - `isolation: "worktree"` and bounded background agents.
-- Role words `opus`, `sonnet`, and `haiku` as provider-agnostic role aliases.
+- Roles `judge`, `worker`, and `scout` with model lists and rotation, and the aliases `opus`, `sonnet`, and `haiku`.
 
 Not yet mapped:
 

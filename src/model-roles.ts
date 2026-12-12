@@ -5,7 +5,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
-export type ModelRole = "judgment" | "worker" | "explorer";
+export type ModelRole = "judge" | "worker" | "scout";
 
 export interface BackgroundConfig {
   maxConcurrent?: number;
@@ -14,7 +14,7 @@ export interface BackgroundConfig {
 }
 
 export interface CompatConfig {
-  models?: Partial<Record<ModelRole, string>>;
+  models?: Partial<Record<ModelRole, string[]>>;
   background?: BackgroundConfig;
 }
 
@@ -25,58 +25,151 @@ export interface ResolvedModel {
   error?: string;
 }
 
+export type RoleRotation = Map<ModelRole, number>;
+
 const ROLE_ALIASES: Record<string, ModelRole> = {
-  opus: "judgment",
+  opus: "judge",
   sonnet: "worker",
-  haiku: "explorer",
+  haiku: "scout",
 };
 
-const ROLE_NAMES = new Set<ModelRole>(["judgment", "worker", "explorer"]);
+const RENAMED_ROLES: Record<string, ModelRole> = {
+  judgment: "judge",
+  explorer: "scout",
+};
+
+const ROLE_NAMES = new Set<ModelRole>(["judge", "worker", "scout"]);
 const MAX_CONFIG_BYTES = 64 * 1024;
 
 function configPath(): string {
   return join(getAgentDir(), "claude-compat.json");
 }
 
-function loadCompatConfig(): CompatConfig {
+function parseModelList(role: string, value: unknown): string[] | string {
+  const entries = typeof value === "string" ? [value] : value;
+  if (!Array.isArray(entries) || entries.length === 0)
+    return `models.${role} must be a provider/model string or a non-empty list of them.`;
+  const specs: string[] = [];
+  for (const entry of entries as unknown[]) {
+    const spec = typeof entry === "string" ? entry.trim() : "";
+    if (!spec.includes("/") || spec.startsWith("/") || spec.endsWith("/"))
+      return `models.${role} has ${JSON.stringify(entry)}, which is not a provider/model id.`;
+    specs.push(spec);
+  }
+  return specs;
+}
+
+export function parseCompatConfig(raw: string): {
+  config: CompatConfig;
+  problems: string[];
+} {
+  const config: CompatConfig = {};
+  const problems: string[] = [];
+  let parsed: unknown;
   try {
-    const raw = readFileSync(configPath(), "utf8").slice(0, MAX_CONFIG_BYTES);
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-      return {};
-    const value = parsed as CompatConfig;
-    const config: CompatConfig = {};
-    if (value.models && typeof value.models === "object") {
-      const models: Partial<Record<ModelRole, string>> = {};
-      for (const role of ROLE_NAMES) {
-        const model = (value.models as Record<string, unknown>)[role];
-        if (typeof model === "string" && model.trim().length > 0)
-          models[role] = model.trim();
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    return {
+      config,
+      problems: [
+        `claude-compat.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      ],
+    };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return {
+      config,
+      problems: ["claude-compat.json must contain a JSON object."],
+    };
+  const value = parsed as Record<string, unknown>;
+  if (value.models !== undefined) {
+    const entries = value.models;
+    if (!entries || typeof entries !== "object" || Array.isArray(entries)) {
+      problems.push("models must be an object keyed by role.");
+    } else {
+      const models: Partial<Record<ModelRole, string[]>> = {};
+      for (const [role, entry] of Object.entries(entries)) {
+        const renamed = Object.hasOwn(RENAMED_ROLES, role)
+          ? RENAMED_ROLES[role]
+          : undefined;
+        const target = ROLE_NAMES.has(role as ModelRole)
+          ? (role as ModelRole)
+          : renamed;
+        if (!target) {
+          problems.push(
+            `models.${role} is not a role. The roles are judge, worker, and scout.`,
+          );
+          continue;
+        }
+        if (renamed)
+          problems.push(
+            `models.${role} is now models.${renamed}. It still applies, unless models.${renamed} is also set.`,
+          );
+        const list = parseModelList(role, entry);
+        if (typeof list === "string") problems.push(list);
+        else if (renamed) models[target] ??= list;
+        else models[target] = list;
       }
       if (Object.keys(models).length > 0) config.models = models;
     }
-    if (value.background && typeof value.background === "object") {
-      const background: BackgroundConfig = {};
-      for (const key of ["maxConcurrent", "maxTotal", "timeoutMs"] as const) {
-        const number = (value.background as Record<string, unknown>)[key];
-        if (
-          typeof number === "number" &&
-          Number.isFinite(number) &&
-          number > 0
-        ) {
-          background[key] = Math.floor(number);
-        }
-      }
-      if (Object.keys(background).length > 0) config.background = background;
-    }
-    return config;
-  } catch {
-    return {};
   }
+  if (value.background && typeof value.background === "object") {
+    const background: BackgroundConfig = {};
+    for (const key of ["maxConcurrent", "maxTotal", "timeoutMs"] as const) {
+      const number = (value.background as Record<string, unknown>)[key];
+      if (typeof number === "number" && Number.isFinite(number) && number > 0) {
+        background[key] = Math.floor(number);
+      }
+    }
+    if (Object.keys(background).length > 0) config.background = background;
+  }
+  return { config, problems };
+}
+
+export function loadCompatConfig(): {
+  config: CompatConfig;
+  problems: string[];
+} {
+  let raw: string;
+  try {
+    raw = readFileSync(configPath(), "utf8").slice(0, MAX_CONFIG_BYTES);
+  } catch (error) {
+    const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+    return {
+      config: {},
+      problems: missing
+        ? []
+        : [`Could not read ${configPath()}: ${String(error)}`],
+    };
+  }
+  return parseCompatConfig(raw);
+}
+
+export function registryProblems(
+  ctx: ExtensionContext,
+  config: CompatConfig,
+): string[] {
+  if (!config.models) return [];
+  const all = ctx.modelRegistry.getAll() as Model<never>[];
+  const available = ctx.modelRegistry.getAvailable() as Model<never>[];
+  const problems: string[] = [];
+  for (const [role, specs] of Object.entries(config.models)) {
+    for (const spec of specs) {
+      if (findModel(ctx, spec, all) === undefined)
+        problems.push(
+          `models.${role} lists ${spec}, which is not in the model registry.`,
+        );
+      else if (findModel(ctx, spec, available) === undefined)
+        problems.push(
+          `models.${role} lists ${spec}, which has no API key or login. It is skipped until one is set.`,
+        );
+    }
+  }
+  return problems;
 }
 
 export function backgroundLimits(
-  config: CompatConfig = loadCompatConfig(),
+  config: CompatConfig = loadCompatConfig().config,
 ): Required<BackgroundConfig> {
   return {
     maxConcurrent: Math.min(config.background?.maxConcurrent ?? 2, 8),
@@ -97,8 +190,8 @@ export function roleForAlias(value: string): ModelRole | undefined {
 export function findModel(
   ctx: ExtensionContext,
   spec: string,
+  available: Model<never>[] = ctx.modelRegistry.getAvailable() as Model<never>[],
 ): Model<never> | undefined {
-  const available = ctx.modelRegistry.getAvailable() as Model<never>[];
   const trimmed = spec.trim();
   if (!trimmed) return undefined;
   const slash = trimmed.indexOf("/");
@@ -119,8 +212,9 @@ export function findModel(
 
 export function resolveModel(
   ctx: ExtensionContext,
-  requested?: string,
-  config: CompatConfig = loadCompatConfig(),
+  requested: string | undefined,
+  config: CompatConfig,
+  rotation: RoleRotation,
 ): ResolvedModel {
   const parent = ctx.model as Model<never> | undefined;
   if (!requested || requested.trim().length === 0) {
@@ -135,27 +229,47 @@ export function resolveModel(
     return model
       ? { model }
       : {
-          error: `Unknown model: ${requested}. Use a real provider/model ID or a role alias (opus, sonnet, haiku).`,
+          error: `Unknown model: ${requested}. Use a real provider/model ID or a role (judge, worker, scout).`,
         };
   }
 
-  const configured = config.models?.[role];
-  if (configured) {
-    const model = findModel(ctx, configured);
-    if (model) return { model, role };
+  const list = config.models?.[role] ?? [];
+  if (list.length === 0)
     return parent
+      ? { model: parent, role }
+      : { error: `No model is available for the ${role} role.` };
+
+  const available = ctx.modelRegistry.getAvailable() as Model<never>[];
+  const start = rotation.get(role) ?? 0;
+  const skipped: string[] = [];
+  for (let step = 0; step < list.length; step++) {
+    const index = (start + step) % list.length;
+    const spec = list[index];
+    if (!spec) continue;
+    const model = findModel(ctx, spec, available);
+    if (!model) {
+      skipped.push(spec);
+      continue;
+    }
+    rotation.set(role, (index + 1) % list.length);
+    return skipped.length > 0
       ? {
-          model: parent,
+          model,
           role,
-          note: `${role} model ${configured} is unavailable; using ${parent.provider}/${parent.id}.`,
+          note: `${role} model ${skipped.join(", ")} is unavailable and was skipped.`,
         }
-      : {
-          error: `The ${role} model ${configured} is unavailable and no active model can be used instead.`,
-        };
+      : { model, role };
   }
 
-  if (!parent) return { error: `No model is available for the ${role} role.` };
-  return { model: parent, role };
+  return parent
+    ? {
+        model: parent,
+        role,
+        note: `${role} models ${skipped.join(", ")} are unavailable; using ${parent.provider}/${parent.id}.`,
+      }
+    : {
+        error: `The ${role} models ${skipped.join(", ")} are unavailable and no active model can be used instead.`,
+      };
 }
 
 export function modelSpec(model: Model<never> | undefined): string | undefined {
