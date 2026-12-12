@@ -8,6 +8,7 @@ import {
   parseFrontmatter,
 } from "@earendil-works/pi-coding-agent";
 
+import { isGitRoot, type PluginRoot } from "./plugins.ts";
 import { sanitizeInline } from "./sanitize.ts";
 
 type AgentSource = "builtin" | "user" | "project";
@@ -138,17 +139,6 @@ function isDirectory(path: string): boolean {
   }
 }
 
-function isGitRoot(dir: string): boolean {
-  try {
-    return (
-      statSync(join(dir, ".git")).isDirectory() ||
-      statSync(join(dir, ".git")).isFile()
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function findNearestProjectAgentsDir(cwd: string): string | undefined {
   let current = cwd;
   for (;;) {
@@ -161,19 +151,24 @@ export function findNearestProjectAgentsDir(cwd: string): string | undefined {
   }
 }
 
+function agentIdentity(agent: AgentDefinition): string {
+  return `${agent.plugin?.toLowerCase() ?? ""}:${agent.name.toLowerCase()}`;
+}
+
 export function mergeAgentDefinitions(
   builtins: AgentDefinition[],
   userAgents: AgentDefinition[],
   projectAgents: AgentDefinition[],
+  pluginAgents: AgentDefinition[] = [],
 ): AgentDefinition[] {
   const merged = new Map<string, AgentDefinition>();
-  for (const agent of builtins) merged.set(agent.name.toLowerCase(), agent);
-  for (const agent of userAgents) {
-    const key = agent.name.toLowerCase();
-    if (!merged.has(key)) merged.set(key, agent);
-  }
-  for (const agent of projectAgents) {
-    const key = agent.name.toLowerCase();
+  for (const agent of [
+    ...builtins,
+    ...userAgents,
+    ...projectAgents,
+    ...pluginAgents,
+  ]) {
+    const key = agentIdentity(agent);
     if (!merged.has(key)) merged.set(key, agent);
   }
   return [...merged.values()];
@@ -182,6 +177,7 @@ export function mergeAgentDefinitions(
 function discoverAgents(
   cwd: string,
   projectTrusted: boolean,
+  plugins: PluginRoot[],
 ): AgentDefinition[] {
   const userAgents = loadAgentsFromDir(join(getAgentDir(), "agents"), "user");
   const projectDir = findNearestProjectAgentsDir(cwd);
@@ -189,7 +185,15 @@ function discoverAgents(
     projectTrusted && projectDir
       ? loadAgentsFromDir(projectDir, "project")
       : [];
-  return mergeAgentDefinitions(BUILTIN_AGENTS, userAgents, projectAgents);
+  const pluginAgents = plugins.flatMap((plugin) =>
+    loadAgentsFromDir(join(plugin.dir, "agents"), "user", plugin.name),
+  );
+  return mergeAgentDefinitions(
+    BUILTIN_AGENTS,
+    userAgents,
+    projectAgents,
+    pluginAgents,
+  );
 }
 
 export function resolveAgent(
@@ -202,19 +206,27 @@ export function resolveAgent(
   const normalized = normalizeAgentName(
     separator > 0 ? name.slice(separator + 1) : name,
   ).toLowerCase();
-  return agents.find(
-    (agent) =>
-      agent.name.toLowerCase() === normalized &&
-      (plugin === undefined ||
-        agent.plugin === undefined ||
-        agent.plugin.toLowerCase() === plugin),
+  const named = agents.filter(
+    (agent) => agent.name.toLowerCase() === normalized,
+  );
+  if (plugin === undefined) return named[0];
+  return (
+    named.find((agent) => agent.plugin?.toLowerCase() === plugin) ??
+    named.find((agent) => agent.plugin === undefined)
   );
 }
 
 export function agentNames(agents: AgentDefinition[]): string {
-  return agents.map((agent) => agent.name).join(", ");
+  return agents
+    .map((agent) =>
+      agent.plugin ? `${agent.plugin}:${agent.name}` : agent.name,
+    )
+    .join(", ");
 }
 
-export function contextForAgents(ctx: ExtensionContext): AgentDefinition[] {
-  return discoverAgents(ctx.cwd, ctx.isProjectTrusted());
+export function contextForAgents(
+  ctx: ExtensionContext,
+  plugins: PluginRoot[],
+): AgentDefinition[] {
+  return discoverAgents(ctx.cwd, ctx.isProjectTrusted(), plugins);
 }

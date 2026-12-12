@@ -28,6 +28,12 @@ const SkillParams = Type.Object({
     maxLength: 1000,
     description: "Skill name to load, for example grilling or plugin:grilling.",
   }),
+  args: Type.Optional(
+    Type.String({
+      maxLength: 10_000,
+      description: "Arguments for the skill, appended after its instructions.",
+    }),
+  ),
 });
 
 function readBounded(
@@ -72,6 +78,15 @@ export function listSkills(pi: ExtensionAPI): SkillEntry[] {
     );
 }
 
+function isHiddenFromModel(entry: SkillEntry): boolean {
+  try {
+    const { raw } = readBounded(entry.filePath, MAX_SKILL_BYTES);
+    return parseSkillContent(raw).disableModelInvocation;
+  } catch {
+    return false;
+  }
+}
+
 export function registerSkillTool(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "Skill",
@@ -84,6 +99,7 @@ export function registerSkillTool(pi: ExtensionAPI): void {
     promptGuidelines: [
       "Use Skill when a workflow tells you to load a skill by name, including namespaced names like plugin:grilling.",
       "After Skill loads a skill, read any relative files it names from the returned base directory.",
+      "Pass args when the skill takes input. They are appended after the skill's instructions.",
     ],
     parameters: SkillParams,
     executionMode: "sequential",
@@ -100,8 +116,12 @@ export function registerSkillTool(pi: ExtensionAPI): void {
       const entries = listSkills(pi);
       const resolution = resolveSkillEntry(entries, params.skill);
       if (!resolution.entry) {
-        const candidates = resolution.candidates?.length
-          ? `\nCandidates: ${resolution.candidates
+        const visible = entries.filter((entry) => !isHiddenFromModel(entry));
+        const modelCandidates = resolution.candidates?.filter((entry) =>
+          visible.includes(entry),
+        );
+        const candidates = modelCandidates?.length
+          ? `\nCandidates: ${modelCandidates
               .slice(0, 10)
               .map(
                 (entry) =>
@@ -110,8 +130,8 @@ export function registerSkillTool(pi: ExtensionAPI): void {
               .join(", ")}`
           : "";
         const available =
-          entries.length > 0
-            ? `\nAvailable skills: ${sanitizeInline(formatSkillNames(entries), 4000)}`
+          visible.length > 0
+            ? `\nAvailable skills: ${sanitizeInline(formatSkillNames(visible), 4000)}`
             : "";
         return {
           content: [
@@ -150,7 +170,23 @@ export function registerSkillTool(pi: ExtensionAPI): void {
       }
 
       const parsedContent = parseSkillContent(bounded.raw, entry.description);
-      const content = parsedContent.body;
+      if (parsedContent.disableModelInvocation) {
+        const name = sanitizeInline(entry.name, 200);
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Skill ${name} can only be started by the user with /skill:${name}.`,
+            },
+          ],
+          details: undefined,
+          isError: true,
+        };
+      }
+      const args = params.args?.trim();
+      const content = args
+        ? `${parsedContent.body}\n\n${args}`
+        : parsedContent.body;
       const bytes = parsedContent.totalBytes;
       const truncated = parsedContent.truncated || bounded.truncated;
       const description = parsedContent.description
