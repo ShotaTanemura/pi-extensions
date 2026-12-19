@@ -50,6 +50,8 @@ function fakePi() {
         const result = await handler(current, {
           cwd: "/work",
           sessionManager: { getBranch: () => [], getSessionId: () => "s" },
+          modelRegistry: { getAll: () => [], getAvailable: () => [] },
+          ui: { notify() {} },
         });
         const transformed = result as
           { action?: string; text?: string } | undefined;
