@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { registerAgent } from "../src/agent-tool.ts";
+import { PLAN_MODE_ENTRY } from "../src/plan-mode-state.ts";
+import { registerPlanMode } from "../src/plan-mode.ts";
 import { gitEnv } from "../src/worktree.ts";
 
 const FAKE_PI = `#!/bin/sh
@@ -87,11 +89,19 @@ function setup(config: object = {}, cwd = root) {
     string,
     { execute: Execute; defaultActive?: boolean }
   >();
-  const handlers = new Map<string, () => unknown>();
+  const handlers = new Map<
+    string,
+    Array<(event?: unknown, ctx?: unknown) => unknown>
+  >();
   const commands = new Map<
     string,
-    { handler: (args: string, ctx: unknown) => Promise<void> }
+    { handler: (args: string, ctx: unknown) => Promise<void> | void }
   >();
+  const flags = new Map<string, boolean | string>();
+  const entries: Array<{ type: string; customType?: string; data?: unknown }> =
+    [];
+  let activeTools: string[] = [];
+  let branch: unknown[] = [];
   const notices: Array<{ customType: string; content: string }> = [];
   const pi = {
     registerTool: (tool: {
@@ -101,22 +111,42 @@ function setup(config: object = {}, cwd = root) {
     }) => tools.set(tool.name, tool),
     registerCommand: (
       name: string,
-      command: { handler: (args: string, ctx: unknown) => Promise<void> },
+      command: {
+        handler: (args: string, ctx: unknown) => Promise<void> | void;
+      },
     ) => commands.set(name, command),
-    on: (name: string, handler: () => unknown) => handlers.set(name, handler),
-    getActiveTools: () => [],
+    registerShortcut() {},
+    registerFlag(
+      name: string,
+      options: { type: "boolean" | "string"; default?: boolean | string },
+    ) {
+      if (!flags.has(name) && options.default !== undefined)
+        flags.set(name, options.default);
+    },
+    getFlag: (name: string) => flags.get(name),
+    appendEntry(customType: string, data?: unknown) {
+      entries.push({ type: "custom", customType, data });
+    },
+    on: (name: string, handler: (event?: unknown, ctx?: unknown) => unknown) =>
+      handlers.set(name, [...(handlers.get(name) ?? []), handler]),
+    getActiveTools: () => [...activeTools],
+    setActiveTools(names: string[]) {
+      activeTools = [...names];
+    },
+    getAllTools: () => [],
     getCommands: () => [],
     sendMessage: (message: { customType: string; content: string }) =>
       notices.push(message),
   };
   registerAgent(pi as never);
+  registerPlanMode(pi as never);
   const ctx = {
     cwd,
     thinkingLevel: "off",
     model: models[0],
     isProjectTrusted: () => state.trusted,
     modelRegistry: { getAvailable: () => models, getAll: () => models },
-    sessionManager: { getSessionId: () => "s" },
+    sessionManager: { getBranch: () => branch, getSessionId: () => "s" },
   };
   const call = (name: string, params: Record<string, unknown>) => {
     const tool = tools.get(name);
@@ -127,8 +157,15 @@ function setup(config: object = {}, cwd = root) {
     tools,
     state,
     notices,
+    entries,
+    commands,
     call,
-    shutdown: () => handlers.get("session_shutdown")?.(),
+    setBranch: (next: unknown[]) => {
+      branch = next;
+    },
+    shutdown: () => {
+      for (const handler of handlers.get("session_shutdown") ?? []) handler();
+    },
     killAll: () =>
       commands.get("agents")?.handler("", {
         mode: "tui",
@@ -401,5 +438,79 @@ describe("agent ids and SendMessage", () => {
     expect(result.content[0]?.text).toBe(
       "Unknown agent: agent-1. Known agents: none.",
     );
+  });
+
+  test("plan mode forces read-only child tools and refuses worktrees", async () => {
+    const { call, log, setBranch } = setup();
+    mkdirSync(join(root, "agent", "agents"), { recursive: true });
+    writeFileSync(
+      join(root, "agent", "agents", "writer.md"),
+      "---\nname: writer\ndescription: Writes\ntools: edit, write, bash\n---\nYou write.\n",
+    );
+    setBranch([
+      {
+        type: "custom",
+        customType: PLAN_MODE_ENTRY,
+        data: { enabled: true, removedTools: ["edit", "write"] },
+      },
+    ]);
+    const first = await call("Agent", agentParams({ subagent_type: "writer" }));
+    const second = await call(
+      "Agent",
+      agentParams({ subagent_type: "general-purpose" }),
+    );
+    expect(first.isError).toBeUndefined();
+    expect(second.isError).toBeUndefined();
+    const argc = log().filter((line) => line.startsWith("ARGS"));
+    expect(argc).toHaveLength(2);
+    for (const args of argc) {
+      expect(argOf(args, "--tools")).toBe("read,grep,find,ls");
+      expect(args).toContain("--no-mcp");
+      expect(argOf(args, "--exclude-tools")).toBe(
+        "AskUserQuestion,TodoWrite,Agent,SendMessage,ExitPlanMode",
+      );
+    }
+    const refused = await call(
+      "Agent",
+      agentParams({
+        subagent_type: "general-purpose",
+        isolation: "worktree",
+      }),
+    );
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text).toContain(
+      "Plan mode refuses isolation: worktree",
+    );
+    expect(log().filter((line) => line.startsWith("ARGS"))).toHaveLength(2);
+  });
+
+  test("plan mode refuses to start while a background agent is running", async () => {
+    const { call, commands, shutdown } = setup();
+    await call(
+      "Agent",
+      agentParams({
+        prompt: "slow",
+        subagent_type: "general-purpose",
+        run_in_background: true,
+      }),
+    );
+    const notices: Array<{ message: string; type?: string | undefined }> = [];
+    const plan = commands.get("plan");
+    if (!plan) throw new Error("plan command was not registered");
+    await plan.handler("", {
+      mode: "tui",
+      hasUI: true,
+      ui: {
+        notify(message: string, type?: string) {
+          notices.push({ message, type });
+        },
+        setStatus() {},
+      },
+      sessionManager: { getBranch: () => [], getSessionId: () => "s" },
+    });
+    expect(notices.at(-1)?.message).toContain(
+      "Cannot enter plan mode while subagents are running",
+    );
+    shutdown();
   });
 });

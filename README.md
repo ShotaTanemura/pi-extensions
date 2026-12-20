@@ -27,6 +27,61 @@ models. The roles `judge`, `worker`, and `scout`, and the aliases `opus`,
 `sonnet`, and `haiku`, map to configurable model lists and default to the active
 Pi session model.
 
+## Plan mode
+
+Plan mode is a read-only exploration mode. It is always available from session
+start and adds no prompt text or tools until it is active. Toggle it with
+`/plan`, `Ctrl+Alt+P` in the TUI, or start a session with `--plan` when the
+current branch has no saved plan-mode entry. Entering plan mode sets a footer
+status and posts a notice. Leaving plan mode restores the removed tools and
+clears the status.
+
+While plan mode is active, only read-only tools are visible and callable.
+Built-in `read`, `grep`, `find`, `ls`, and `bash` are allowed. Built-in `edit`
+and `write` are removed from the active set and blocked. `AskUserQuestion`,
+`Skill`, `TodoWrite`, `WebSearch`, and `Agent` stay available when they are
+already active, and `SendMessage` is blocked. `powershell` stays in the active
+set but every call is blocked because the validator has no PowerShell grammar.
+Unknown tools and MCP tools are blocked unless their metadata declares
+`annotations.readOnlyHint === true` and does not declare
+`annotations.openWorldHint === true`. `readOnlyHint` is author-declared and
+unverified, so only enable extensions whose tool annotations you trust.
+`ExitPlanMode` is active only in plan mode.
+
+`bash` stays active but its command is tokenized and checked against a strict
+read-only allowlist. Compound commands are allowed only when every segment
+passes. Redirection, heredocs, process substitution, command substitution,
+backticks, variable expansion, environment assignment prefixes, backslashes,
+comments, backgrounding, and newlines are rejected. `;`, `&&`, `||`, and `|`
+split segments when each side is allowed. Commands whose arguments can write
+files or run programs are rejected even when the command itself is read-only.
+The list is a guardrail, not a sandbox; the `tool_call` handler enforces it for
+every direct, nested, and codemode call.
+
+The model receives plan-mode instructions through the `plan-mode` system prompt
+section. When the plan is ready, the model calls `ExitPlanMode` with the plan
+text. In the TUI, a scrollable review view offers Execute, Keep planning, and
+Refine with feedback. Execute restores tools, records the plan in the session,
+and starts an implementation turn. Refine returns the editor feedback to the
+model as the tool result and stays in plan mode. In RPC, print, and JSON modes,
+approval is unavailable: the tool result says that approval needs an
+interactive TUI and tells the model not to call `ExitPlanMode` again.
+
+Plan state and the last plan live only in custom session entries of type
+`plan-mode` on the current branch. The last entry wins, and an absent entry
+means plan mode is off. There are no project files. Session start and tree
+navigation restore plan mode in both directions, and compaction, MCP server
+changes, input, and agent starts reapply the tool fence. The state stores only
+the tools the fence removed, so leaving plan mode restores those tools and
+removes `ExitPlanMode`.
+
+In plan mode, `Agent` may still spawn any agent definition, but the child gets
+only `read, grep, find, ls`, `--no-mcp`, and a short read-only instruction
+appended to its system prompt. `isolation: "worktree"` is refused because
+creating a worktree writes to the repository. Entering plan mode is refused
+while any subagent is running or queued; wait for them to finish or cancel them
+with `/agents` first.
+
 ## Agent
 
 `Agent` runs a child `pi` process with `shell: false` and an explicit model.

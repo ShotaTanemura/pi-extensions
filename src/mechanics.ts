@@ -57,7 +57,11 @@ export const MECHANICS = [
     note: "accepted and ignored; pi's command list has no hint field for skills",
   },
   { name: "$ARGUMENTS", status: "missing" },
-  { name: "plan mode", status: "missing" },
+  {
+    name: "plan mode",
+    status: "partial",
+    note: "uses /plan, Ctrl+Alt+P, and --plan instead of Shift+Tab; approval runs only in the TUI; plans persist only in session entries; readOnlyHint is trusted and unverified; Agent children are forced to read, grep, find, ls",
+  },
   {
     name: "model roles",
     status: "full",

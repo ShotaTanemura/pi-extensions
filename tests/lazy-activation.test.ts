@@ -17,15 +17,51 @@ type Handler = (event: unknown, ctx: unknown) => unknown;
 function fakePi() {
   let active = ["read", "bash"];
   const handlers = new Map<string, Handler[]>();
+  const flags = new Map<string, boolean | string>();
+  const registered: Array<{
+    name: string;
+    defaultActive?: boolean;
+    annotations?: {
+      readOnlyHint?: boolean;
+      openWorldHint?: boolean;
+    };
+  }> = [];
+  const builtins = ["read", "grep", "find", "ls", "bash", "edit", "write"];
   const pi = {
-    registerTool(tool: { name: string; defaultActive?: boolean }) {
+    registerTool(tool: {
+      name: string;
+      defaultActive?: boolean;
+      annotations?: { readOnlyHint?: boolean; openWorldHint?: boolean };
+    }) {
+      registered.push(tool);
       if (tool.defaultActive !== false) active.push(tool.name);
     },
     registerCommand() {},
+    registerShortcut() {},
+    registerFlag(
+      name: string,
+      options: { type: "boolean" | "string"; default?: boolean | string },
+    ) {
+      if (!flags.has(name) && options.default !== undefined)
+        flags.set(name, options.default);
+    },
+    getFlag: (name: string) => flags.get(name),
+    appendEntry() {},
     getActiveTools: () => [...active],
     setActiveTools(names: string[]) {
       active = names;
     },
+    getAllTools: () => [
+      ...builtins.map((name) => ({
+        name,
+        sourceInfo: { source: "builtin" },
+      })),
+      ...registered.map((tool) => ({
+        name: tool.name,
+        annotations: tool.annotations,
+        sourceInfo: { source: "extension" },
+      })),
+    ],
     getCommands: () => [
       {
         name: "skill:grilling",
@@ -52,7 +88,8 @@ function fakePi() {
           cwd: "/work",
           sessionManager: { getBranch: () => [], getSessionId: () => "s" },
           modelRegistry: { getAll: () => [], getAvailable: () => [] },
-          ui: { notify() {} },
+          mode: "tui",
+          ui: { notify() {}, setStatus() {} },
         });
         const transformed = result as
           { action?: string; text?: string } | undefined;

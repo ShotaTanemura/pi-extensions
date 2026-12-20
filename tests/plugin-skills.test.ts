@@ -142,10 +142,15 @@ describe("Skill tool flags", () => {
     claudeCompat({
       registerTool() {},
       registerCommand() {},
+      registerShortcut() {},
+      registerFlag() {},
+      getFlag: () => false,
+      appendEntry() {},
       getActiveTools: () => active,
       setActiveTools: (names: string[]) => {
         active = names;
       },
+      getAllTools: () => [],
       getCommands: () => commands,
       on: (name: string, handler: (event: unknown) => unknown) => {
         handlers.set(name, [...(handlers.get(name) ?? []), handler]);

@@ -31,7 +31,7 @@ describe("agent argv", () => {
       "--tools",
       "read,grep,find,ls",
       "--exclude-tools",
-      "AskUserQuestion,TodoWrite,Agent,SendMessage",
+      "AskUserQuestion,TodoWrite,Agent,SendMessage,ExitPlanMode",
       "--approve",
       "--append-system-prompt",
       "/tmp/prompt.md",

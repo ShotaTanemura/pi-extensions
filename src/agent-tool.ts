@@ -32,6 +32,11 @@ import {
   resolveModel,
   type RoleRotation,
 } from "./model-roles.ts";
+import {
+  PLAN_CHILD_TOOLS,
+  PLAN_MODE_CHILD_PROMPT,
+} from "./plan-mode-policy.ts";
+import { reconstructPlanMode } from "./plan-mode-state.ts";
 import { type PluginRoot, pluginRootsOf } from "./plugins.ts";
 import { sanitizeInline, sanitizeMultiline } from "./sanitize.ts";
 import { listSkills } from "./skill-tool.ts";
@@ -124,6 +129,12 @@ interface ResolvedRequest {
   note?: string | undefined;
   error?: string | undefined;
   worktreeRequested?: boolean | undefined;
+}
+
+const runningAgents = new WeakMap<ExtensionAPI, () => boolean>();
+
+export function hasRunningAgents(pi: ExtensionAPI): boolean {
+  return runningAgents.get(pi)?.() ?? false;
 }
 
 function failedResult(agent: string, error: string) {
@@ -232,19 +243,40 @@ function resolveRequest(
     };
   }
 
-  const tools = childToolList(agent, activeTools);
+  const planMode = reconstructPlanMode(ctx.sessionManager.getBranch()).enabled;
+  if (planMode && params.isolation === "worktree") {
+    return {
+      agent,
+      error:
+        "Plan mode refuses isolation: worktree because creating a worktree writes to the repository. Remove isolation or exit plan mode first.",
+    };
+  }
+
+  const tools = planMode
+    ? [...PLAN_CHILD_TOOLS]
+    : childToolList(agent, activeTools);
+  const noMcp = planMode
+    ? true
+    : Boolean(agent.tools) &&
+      !agent.tools?.some((tool) => tool.startsWith("mcp__"));
+  const requestAgent = planMode
+    ? {
+        ...agent,
+        systemPrompt: agent.systemPrompt.trim()
+          ? `${agent.systemPrompt.trim()}\n\n${PLAN_MODE_CHILD_PROMPT}`
+          : PLAN_MODE_CHILD_PROMPT,
+      }
+    : agent;
 
   return {
     agent,
     request: {
-      agent,
+      agent: requestAgent,
       prompt: params.prompt,
       model: modelSpec(resolved.model),
       thinkingLevel: ctx.thinkingLevel,
       tools,
-      noMcp:
-        Boolean(agent.tools) &&
-        !agent.tools?.some((tool) => tool.startsWith("mcp__")),
+      noMcp,
       cwd: ctx.cwd,
       approve: ctx.isProjectTrusted(),
     },
@@ -389,6 +421,16 @@ export function registerAgent(pi: ExtensionAPI): void {
     run: runAgentProcess,
     onComplete: notifyCompletion,
   });
+
+  runningAgents.set(
+    pi,
+    () =>
+      scheduler
+        .list()
+        .some(
+          (task) => task.status === "queued" || task.status === "running",
+        ) || [...records.values()].some((record) => record.running),
+  );
 
   pi.on("session_start", async (_event, ctx) => {
     scheduler.killAll();
