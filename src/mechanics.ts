@@ -37,6 +37,11 @@ export const MECHANICS = [
   },
   { name: "TodoWrite", status: "full" },
   {
+    name: "WebSearch",
+    status: "partial",
+    note: "searches a local SearXNG instance configured by searxng.url in claude-compat.json and supports only query and limit",
+  },
+  {
     name: "Skill tool",
     status: "partial",
     note: "loads SKILL.md, resolves plugin:name, and appends args after the body without substituting $ARGUMENTS",

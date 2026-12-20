@@ -12,6 +12,7 @@ const REQUIRED = [
   "plugin agents discovery",
   "AskUserQuestion",
   "TodoWrite",
+  "WebSearch",
   "Skill tool",
   "disable-model-invocation",
   "argument-hint",

@@ -215,6 +215,102 @@ describe("model roles", () => {
     ]);
   });
 
+  test("reports invalid searxng entries and normalizes a trailing slash", () => {
+    expect(
+      parseCompatConfig(
+        JSON.stringify({
+          searxng: { url: "  http://127.0.0.1:8888/ " },
+        }),
+      ),
+    ).toEqual({
+      config: { searxng: { url: "http://127.0.0.1:8888" } },
+      problems: [],
+    });
+    expect(parseCompatConfig(JSON.stringify({ searxng: {} }))).toEqual({
+      config: {},
+      problems: [],
+    });
+    expect(
+      parseCompatConfig(JSON.stringify({ searxng: ["http://x"] })),
+    ).toEqual({
+      config: {},
+      problems: ["searxng must be an object."],
+      searchConfigProblem: "searxng must be an object.",
+    });
+    expect(
+      parseCompatConfig(JSON.stringify({ searxng: { url: "" } })).problems,
+    ).toEqual(["searxng.url must be a non-empty http(s) base URL."]);
+    for (const url of [null, 123]) {
+      expect(
+        parseCompatConfig(JSON.stringify({ searxng: { url } })).problems,
+      ).toEqual(["searxng.url must be a non-empty http(s) base URL."]);
+    }
+    for (const url of ["ftp://host", "http:///host"]) {
+      const parsed = parseCompatConfig(JSON.stringify({ searxng: { url } }));
+      expect(parsed.problems).toEqual([
+        "searxng.url must be an http(s) base URL.",
+      ]);
+      expect(parsed.searchConfigProblem).toBe(
+        "searxng.url must be an http(s) base URL.",
+      );
+    }
+    for (const url of ["http://host/?a=1", "http://host/?", "http://host/#"]) {
+      expect(
+        parseCompatConfig(JSON.stringify({ searxng: { url } })).problems,
+      ).toEqual([
+        "searxng.url must be an http(s) base URL without a query or fragment.",
+      ]);
+    }
+    for (const secret of [
+      "http://user:pa/ss@host:9999",
+      "http://user:se?cret@host",
+      "http://user:a#b@host",
+    ]) {
+      const parsed = parseCompatConfig(
+        JSON.stringify({ searxng: { url: secret } }),
+      );
+      expect(parsed.problems).toEqual([
+        "searxng.url must be an http(s) base URL.",
+      ]);
+      expect(parsed.problems.join("\n")).not.toContain("secret");
+      expect(parsed.problems.join("\n")).not.toContain("pa/ss");
+      expect(parsed.problems.join("\n")).not.toContain("a#b");
+    }
+    const token = parseCompatConfig(
+      JSON.stringify({ searxng: { url: "http://host/?token=secret123" } }),
+    );
+    expect(token.problems).toEqual([
+      "searxng.url must be an http(s) base URL without a query or fragment.",
+    ]);
+    expect(token.problems.join("\n")).not.toContain("secret123");
+    expect(
+      parseCompatConfig(
+        JSON.stringify({ searxng: { url: "http://user:secret@host:9999" } }),
+      ),
+    ).toEqual({
+      config: { searxng: { url: "http://user:secret@host:9999" } },
+      problems: [],
+    });
+    expect(
+      parseCompatConfig(
+        JSON.stringify({ searxng: { url: "ftp://user:secret@host" } }),
+      ).problems,
+    ).toEqual(["searxng.url must be an http(s) base URL."]);
+  });
+
+  test("marks config file errors as search config problems but leaves models problems separate", () => {
+    expect(parseCompatConfig("{").searchConfigProblem).toStartWith(
+      "claude-compat.json is not valid JSON",
+    );
+    expect(parseCompatConfig("[]").searchConfigProblem).toBe(
+      "claude-compat.json must contain a JSON object.",
+    );
+    expect(
+      parseCompatConfig(JSON.stringify({ models: { judge: [] } }))
+        .searchConfigProblem,
+    ).toBeUndefined();
+  });
+
   test("honors the old role keys unless the new key is set", () => {
     const old = parseCompatConfig(
       JSON.stringify({ models: { judgment: "a/b", explorer: ["c/d"] } }),

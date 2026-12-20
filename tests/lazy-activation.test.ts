@@ -8,6 +8,7 @@ const CLAUDE_TOOLS = [
   "Agent",
   "SendMessage",
   "TodoWrite",
+  "WebSearch",
 ];
 const SKILL_PATH = "/skills/grilling/SKILL.md";
 
@@ -50,6 +51,8 @@ function fakePi() {
         const result = await handler(current, {
           cwd: "/work",
           sessionManager: { getBranch: () => [], getSessionId: () => "s" },
+          modelRegistry: { getAll: () => [], getAvailable: () => [] },
+          ui: { notify() {} },
         });
         const transformed = result as
           { action?: string; text?: string } | undefined;
@@ -67,7 +70,7 @@ const hasClaudeTools = (active: string[]) =>
   CLAUDE_TOOLS.every((tool) => active.includes(tool));
 
 describe("lazy tool activation", () => {
-  test("a fresh session has none of the five tools active", () => {
+  test("a fresh session has none of the six tools active", () => {
     expect(fakePi().active()).toEqual(["read", "bash"]);
   });
 

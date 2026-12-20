@@ -6,6 +6,7 @@ import { rewriteSkillAlias } from "./src/input-aliases.ts";
 import { registerLazyActivation } from "./src/lazy-activation.ts";
 import { registerSkillTool } from "./src/skill-tool.ts";
 import { registerTodoWrite } from "./src/todo-write.ts";
+import { registerWebSearch } from "./src/web-search.ts";
 
 export { MECHANICS } from "./src/mechanics.ts";
 
@@ -14,6 +15,7 @@ export default function claudeCompat(pi: ExtensionAPI): void {
   registerAskUserQuestion(pi);
   registerAgent(pi);
   registerTodoWrite(pi);
+  registerWebSearch(pi);
   registerLazyActivation(pi);
 
   pi.on("input", async (event) => {

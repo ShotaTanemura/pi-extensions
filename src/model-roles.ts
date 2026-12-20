@@ -5,6 +5,8 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
+import { isHttpUrl } from "./url.ts";
+
 export type ModelRole = "judge" | "worker" | "scout";
 
 export interface BackgroundConfig {
@@ -13,9 +15,20 @@ export interface BackgroundConfig {
   timeoutMs?: number;
 }
 
+interface SearxngConfig {
+  url?: string;
+}
+
 export interface CompatConfig {
   models?: Partial<Record<ModelRole, string[]>>;
   background?: BackgroundConfig;
+  searxng?: SearxngConfig;
+}
+
+export interface CompatConfigResult {
+  config: CompatConfig;
+  problems: string[];
+  searchConfigProblem?: string;
 }
 
 export interface ResolvedModel {
@@ -59,28 +72,39 @@ function parseModelList(role: string, value: unknown): string[] | string {
   return specs;
 }
 
-export function parseCompatConfig(raw: string): {
-  config: CompatConfig;
-  problems: string[];
-} {
+function parseSearxngUrl(
+  value: unknown,
+): { url: string } | { problem: string } {
+  if (typeof value !== "string")
+    return { problem: "searxng.url must be a non-empty http(s) base URL." };
+  const trimmed = value.trim();
+  if (!trimmed)
+    return { problem: "searxng.url must be a non-empty http(s) base URL." };
+  if (!isHttpUrl(trimmed))
+    return { problem: "searxng.url must be an http(s) base URL." };
+  if (/[?#]/.test(trimmed))
+    return {
+      problem:
+        "searxng.url must be an http(s) base URL without a query or fragment.",
+    };
+  return { url: trimmed.replace(/\/+$/, "") };
+}
+
+export function parseCompatConfig(raw: string): CompatConfigResult {
   const config: CompatConfig = {};
   const problems: string[] = [];
+  let searchConfigProblem: string | undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch (error) {
-    return {
-      config,
-      problems: [
-        `claude-compat.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
-      ],
-    };
+  } catch {
+    const problem = "claude-compat.json is not valid JSON.";
+    return { config, problems: [problem], searchConfigProblem: problem };
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    return {
-      config,
-      problems: ["claude-compat.json must contain a JSON object."],
-    };
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    const problem = "claude-compat.json must contain a JSON object.";
+    return { config, problems: [problem], searchConfigProblem: problem };
+  }
   const value = parsed as Record<string, unknown>;
   if (value.models !== undefined) {
     const entries = value.models;
@@ -123,24 +147,34 @@ export function parseCompatConfig(raw: string): {
     }
     if (Object.keys(background).length > 0) config.background = background;
   }
-  return { config, problems };
+  if (value.searxng !== undefined) {
+    const searxng = value.searxng;
+    if (!searxng || typeof searxng !== "object" || Array.isArray(searxng)) {
+      searchConfigProblem = "searxng must be an object.";
+    } else {
+      const url = (searxng as Record<string, unknown>).url;
+      if (url !== undefined) {
+        const urlResult = parseSearxngUrl(url);
+        if ("problem" in urlResult) searchConfigProblem = urlResult.problem;
+        else config.searxng = { url: urlResult.url };
+      }
+    }
+    if (searchConfigProblem) problems.push(searchConfigProblem);
+  }
+  return searchConfigProblem
+    ? { config, problems, searchConfigProblem }
+    : { config, problems };
 }
 
-export function loadCompatConfig(): {
-  config: CompatConfig;
-  problems: string[];
-} {
+export function loadCompatConfig(): CompatConfigResult {
   let raw: string;
   try {
     raw = readFileSync(configPath(), "utf8").slice(0, MAX_CONFIG_BYTES);
   } catch (error) {
     const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-    return {
-      config: {},
-      problems: missing
-        ? []
-        : [`Could not read ${configPath()}: ${String(error)}`],
-    };
+    if (missing) return { config: {}, problems: [] };
+    const problem = `Could not read ${configPath()}: ${String(error)}`;
+    return { config: {}, problems: [problem], searchConfigProblem: problem };
   }
   return parseCompatConfig(raw);
 }

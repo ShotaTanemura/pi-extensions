@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { registerAgent } from "../src/agent-tool.ts";
+import { gitEnv } from "../src/worktree.ts";
 
 const FAKE_PI = `#!/bin/sh
 echo "ARGS $*" >> "$FAKE_LOG"
@@ -301,7 +302,11 @@ describe("agent ids and SendMessage", () => {
   test("a resume cancelled while queued leaves the first run's worktree in place", async () => {
     const repo = mkdtempSync(join(root, "repo-"));
     const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+      execFileSync("git", args, {
+        cwd: repo,
+        stdio: "ignore",
+        env: gitEnv(),
+      });
     git("init");
     git("config", "user.email", "t@example.com");
     git("config", "user.name", "T");
