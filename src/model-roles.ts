@@ -13,9 +13,14 @@ export interface BackgroundConfig {
   timeoutMs?: number;
 }
 
+interface SearxngConfig {
+  url?: string;
+}
+
 export interface CompatConfig {
   models?: Partial<Record<ModelRole, string[]>>;
   background?: BackgroundConfig;
+  searxng?: SearxngConfig;
 }
 
 export interface ResolvedModel {
@@ -57,6 +62,33 @@ function parseModelList(role: string, value: unknown): string[] | string {
     specs.push(spec);
   }
   return specs;
+}
+
+function parseSearxngUrl(
+  value: unknown,
+): { url: string } | { problem: string } {
+  if (typeof value !== "string" || value.trim().length === 0)
+    return { problem: "searxng.url must be a non-empty http(s) base URL." };
+  const trimmed = value.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      problem: `searxng.url has ${JSON.stringify(value)}, which is not an http(s) base URL.`,
+    };
+  }
+  if (
+    !/^https?:\/\/[^/?#\s]+/i.test(trimmed) ||
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    !parsed.hostname ||
+    parsed.search ||
+    parsed.hash
+  )
+    return {
+      problem: `searxng.url has ${JSON.stringify(value)}, which is not an http(s) base URL.`,
+    };
+  return { url: trimmed.replace(/\/+$/, "") };
 }
 
 export function parseCompatConfig(raw: string): {
@@ -122,6 +154,19 @@ export function parseCompatConfig(raw: string): {
       }
     }
     if (Object.keys(background).length > 0) config.background = background;
+  }
+  if (value.searxng !== undefined) {
+    const entries = value.searxng;
+    if (!entries || typeof entries !== "object" || Array.isArray(entries)) {
+      problems.push("searxng must be an object.");
+    } else {
+      const url = (entries as Record<string, unknown>).url;
+      if (url !== undefined) {
+        const parsed = parseSearxngUrl(url);
+        if ("problem" in parsed) problems.push(parsed.problem);
+        else config.searxng = { url: parsed.url };
+      }
+    }
   }
   return { config, problems };
 }

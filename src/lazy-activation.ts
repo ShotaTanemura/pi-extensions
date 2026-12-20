@@ -15,6 +15,7 @@ const LAZY_TOOLS = [
   "Agent",
   "SendMessage",
   "TodoWrite",
+  "WebSearch",
 ] as const;
 
 function isSkillCommand(pi: ExtensionAPI, text: string): boolean {

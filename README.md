@@ -10,9 +10,10 @@ It provides the subset of Claude Code tools that personal skills such as
 - `TodoWrite`
 - `Agent`
 - `SendMessage`
+- `WebSearch`
 
 The tools start inactive, so a plain Pi session shows only Pi's own tools and
-carries none of their prompt text. All five switch on, and stay on for the rest
+carries none of their prompt text. All six switch on, and stay on for the rest
 of the session, once a skill loads. A skill loads when you type `/skill:name`
 (or one of the Claude-style aliases such as `/how`) for a skill Pi has
 discovered, or when the model reads a discovered skill's `SKILL.md`. Any skill
@@ -55,6 +56,21 @@ name resolves to a built-in, user, or project agent before a plugin agent, and
 `acme:name` resolves to the `acme` agent before any of them. Two plugins may
 each define an agent with the same name, and the unprefixed name then picks the
 first plugin Pi listed.
+
+## WebSearch
+
+`WebSearch` searches the web through a local SearXNG instance. It takes a
+required `query` and an optional `limit` from 1 to 10 (default 5), and returns a
+numbered list of titles, URLs, and snippets. Requests time out after 10 seconds.
+
+Set the instance base URL with `searxng.url` in
+`~/.pi/agent/claude-compat.json`; it defaults to `http://127.0.0.1:8888`, and
+trailing slashes are ignored. The tool requests `<base>/search` with
+`format=json` and `q=<query>`, so SearXNG must enable its JSON output format
+(`search.formats: [json]` in SearXNG's `settings.yml`). When the server is unreachable,
+returns a non-2xx status, times out, or returns invalid JSON, the tool returns
+an error naming the configured URL and suggests checking `searxng.url` and the
+JSON format setting.
 
 ## Skill frontmatter
 
@@ -155,9 +171,14 @@ map it to an ordered list of `provider/model` IDs in
     "maxConcurrent": 2,
     "maxTotal": 16,
     "timeoutMs": 600000
+  },
+  "searxng": {
+    "url": "http://127.0.0.1:8888"
   }
 }
 ```
+
+`searxng.url` is optional and defaults to `http://127.0.0.1:8888`.
 
 Spawns that use the same role take the list entries in order and wrap around.
 A panel of three `judge` members above runs on Anthropic, OpenAI, and the
@@ -176,7 +197,7 @@ The tool result, the background completion notice, and `/agents` show the
 `provider/model` that each child was launched with, so a panel's spread is
 visible. Pi checks the config at session start and warns about invalid JSON,
 unknown role keys, entries that are not `provider/model`, entries missing from
-the model registry, and entries with no credentials.
+the model registry, entries with no credentials, and invalid `searxng` entries.
 
 The old keys `judgment` and `explorer` still work as `judge` and `scout`, and
 the warning asks you to rename them. If both an old key and its new key are set,
@@ -232,7 +253,8 @@ domain-modeling remain separate skill sources.
 
 Supported:
 
-- `Skill`, `AskUserQuestion`, `TodoWrite`, `Agent`.
+- `Skill`, `AskUserQuestion`, `TodoWrite`, `Agent`, `SendMessage`, and
+  `WebSearch` (backed by a local SearXNG instance).
 - `<plugin>:<name>` prefixes for agents and skills, and `/me-grill` style
   command aliases.
 - `isolation: "worktree"` and bounded background agents.

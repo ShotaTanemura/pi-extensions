@@ -215,6 +215,48 @@ describe("model roles", () => {
     ]);
   });
 
+  test("reports invalid searxng entries and normalizes a trailing slash", () => {
+    expect(
+      parseCompatConfig(
+        JSON.stringify({
+          searxng: { url: "  http://127.0.0.1:8888/ " },
+        }),
+      ),
+    ).toEqual({
+      config: { searxng: { url: "http://127.0.0.1:8888" } },
+      problems: [],
+    });
+    expect(parseCompatConfig(JSON.stringify({ searxng: {} }))).toEqual({
+      config: {},
+      problems: [],
+    });
+    expect(
+      parseCompatConfig(JSON.stringify({ searxng: ["http://x"] })),
+    ).toEqual({ config: {}, problems: ["searxng must be an object."] });
+    expect(
+      parseCompatConfig(JSON.stringify({ searxng: { url: "" } })).problems,
+    ).toEqual(["searxng.url must be a non-empty http(s) base URL."]);
+    expect(
+      parseCompatConfig(JSON.stringify({ searxng: { url: "ftp://host" } }))
+        .problems,
+    ).toEqual([
+      'searxng.url has "ftp://host", which is not an http(s) base URL.',
+    ]);
+    expect(
+      parseCompatConfig(
+        JSON.stringify({ searxng: { url: "http://host/?a=1" } }),
+      ).problems,
+    ).toEqual([
+      'searxng.url has "http://host/?a=1", which is not an http(s) base URL.',
+    ]);
+    expect(
+      parseCompatConfig(JSON.stringify({ searxng: { url: "http:///host" } }))
+        .problems,
+    ).toEqual([
+      'searxng.url has "http:///host", which is not an http(s) base URL.',
+    ]);
+  });
+
   test("honors the old role keys unless the new key is set", () => {
     const old = parseCompatConfig(
       JSON.stringify({ models: { judgment: "a/b", explorer: ["c/d"] } }),
