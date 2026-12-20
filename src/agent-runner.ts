@@ -20,6 +20,7 @@ export const CHILD_EXCLUDED_TOOLS: string[] = [
   "TodoWrite",
   "Agent",
   "SendMessage",
+  "ExitPlanMode",
 ];
 
 export interface AgentRunRequest {
