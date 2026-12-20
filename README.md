@@ -65,7 +65,11 @@ numbered list of titles, URLs, and snippets. Requests time out after 10 seconds.
 
 Set the instance base URL with `searxng.url` in
 `~/.pi/agent/claude-compat.json`; it defaults to `http://127.0.0.1:8888`, and
-trailing slashes are ignored. The tool requests `<base>/search` with
+trailing slashes are ignored. The value must be an http(s) URL without a query
+or fragment. If `searxng.url` is invalid, the tool returns the configuration
+problem instead of falling back to the default. Credentials in the URL are
+omitted from error messages, and responses over 1 MiB are rejected. The tool
+requests `<base>/search` with
 `format=json` and `q=<query>`, so SearXNG must enable its JSON output format
 (`search.formats: [json]` in SearXNG's `settings.yml`). When the server is unreachable,
 returns a non-2xx status, times out, or returns invalid JSON, the tool returns
