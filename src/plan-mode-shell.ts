@@ -1,104 +1,305 @@
-type TokenizeResult = { segments: string[][] } | { error: string };
+type RedirectOp = ">" | ">>" | ">&" | "&>";
 
-const FORBIDDEN_GLOBALS: readonly [string, string][] = [
-  ["\n", "newlines are not allowed in plan mode commands"],
-  ["\r", "newlines are not allowed in plan mode commands"],
-  ["\\", "backslashes are not allowed in plan mode commands"],
-  ["$", "variable expansion and command substitution are not allowed"],
-  ["`", "command substitution is not allowed"],
-];
+type LexToken =
+  | { kind: "word"; value: string }
+  | { kind: "redirect"; op: RedirectOp }
+  | { kind: "separator"; value: ";" | "&&" | "||" | "|" | "\n" };
 
-function tokenize(command: string): TokenizeResult {
-  for (const [character, error] of FORBIDDEN_GLOBALS) {
-    if (command.includes(character)) return { error };
-  }
+type LexResult = { tokens: LexToken[] } | { error: string };
+type SegmentsResult = { segments: string[][] } | { error: string };
 
-  const segments: string[][] = [];
-  let segment: string[] = [];
-  let token = "";
-  let tokenStarted = false;
-  let quote: "'" | '"' | undefined;
+function lex(command: string): LexResult {
+  const tokens: LexToken[] = [];
+  let word = "";
+  let wordStarted = false;
+  let wordQuotedOrEscaped = false;
 
-  const finishToken = (): void => {
-    if (!tokenStarted) return;
-    segment.push(token);
-    token = "";
-    tokenStarted = false;
-  };
-
-  const finishSegment = (): string | undefined => {
-    finishToken();
-    if (segment.length === 0)
-      return "empty command segments and surrounding operators are not allowed";
-    segments.push(segment);
-    segment = [];
-    return undefined;
+  const finishWord = (): void => {
+    if (!wordStarted) return;
+    tokens.push({ kind: "word", value: word });
+    word = "";
+    wordStarted = false;
+    wordQuotedOrEscaped = false;
   };
 
   for (let index = 0; index < command.length; index++) {
-    const character = command[index];
-    if (character === undefined) continue;
-    if (quote === "'") {
-      if (character === "'") quote = undefined;
-      else token += character;
+    const character = command.charAt(index);
+    if (character === "'") {
+      wordStarted = true;
+      wordQuotedOrEscaped = true;
+      let closed = false;
+      for (index++; index < command.length; index++) {
+        const characterInQuote = command.charAt(index);
+        if (characterInQuote === "'") {
+          closed = true;
+          break;
+        }
+        word += characterInQuote;
+      }
+      if (!closed) return { error: "unterminated shell quote" };
       continue;
     }
-    if (quote === '"') {
-      if (character === '"') quote = undefined;
-      else token += character;
+    if (character === '"') {
+      wordStarted = true;
+      wordQuotedOrEscaped = true;
+      let closed = false;
+      for (index++; index < command.length; index++) {
+        const characterInQuote = command.charAt(index);
+        if (characterInQuote === '"') {
+          closed = true;
+          break;
+        }
+        if (characterInQuote === "\\") {
+          const escaped = command.charAt(index + 1);
+          if (escaped === "\n") {
+            index++;
+            continue;
+          }
+          if (
+            escaped === '"' ||
+            escaped === "\\" ||
+            escaped === "$" ||
+            escaped === "`"
+          ) {
+            word += escaped;
+            index++;
+            continue;
+          }
+          word += characterInQuote;
+          continue;
+        }
+        if (characterInQuote === "$")
+          return {
+            error:
+              "variable expansion and command substitution are not allowed",
+          };
+        if (characterInQuote === "`")
+          return { error: "command substitution is not allowed" };
+        word += characterInQuote;
+      }
+      if (!closed) return { error: "unterminated shell quote" };
       continue;
     }
-    if (character === "'" || character === '"') {
-      quote = character;
-      tokenStarted = true;
+    if (character === "\\") {
+      const escaped = command.charAt(index + 1);
+      if (escaped === "")
+        return {
+          error: "trailing backslashes are not allowed in plan mode commands",
+        };
+      if (escaped === "\n") {
+        index++;
+        continue;
+      }
+      word += escaped;
+      wordStarted = true;
+      wordQuotedOrEscaped = true;
+      index++;
       continue;
     }
+    if (character === "$")
+      return {
+        error: "variable expansion and command substitution are not allowed",
+      };
+    if (character === "`")
+      return { error: "command substitution is not allowed" };
     if (character === " " || character === "\t") {
-      finishToken();
+      finishWord();
+      continue;
+    }
+    if (character === "\r")
+      return {
+        error: "carriage returns are not allowed in plan mode commands",
+      };
+    if (character === "\n") {
+      finishWord();
+      tokens.push({ kind: "separator", value: "\n" });
       continue;
     }
     if (character === "#")
       return { error: "shell comments are not allowed in plan mode commands" };
-    if (character === ">" || character === "<")
+    if (character === "<")
       return {
         error:
-          "redirection, heredocs, and process substitution are not allowed",
+          "input redirection, heredocs, and process substitution are not allowed in plan mode",
       };
     if (character === "(" || character === ")")
       return {
         error: "subshell grouping is not allowed in plan mode commands",
       };
     if (character === "&") {
-      if (command[index + 1] === "&") {
-        const error = finishSegment();
-        if (error) return { error };
+      finishWord();
+      const next = command.charAt(index + 1);
+      if (next === "&") {
+        tokens.push({ kind: "separator", value: "&&" });
+        index++;
+        continue;
+      }
+      if (next === ">") {
+        if (command.charAt(index + 2) === ">")
+          return {
+            error: "append redirection &>> is not allowed in plan mode",
+          };
+        tokens.push({ kind: "redirect", op: "&>" });
         index++;
         continue;
       }
       return { error: "background commands are not allowed in plan mode" };
     }
     if (character === "|") {
-      const error = finishSegment();
-      if (error) return { error };
-      if (command[index + 1] === "|") index++;
+      finishWord();
+      if (command.charAt(index + 1) === "|") {
+        tokens.push({ kind: "separator", value: "||" });
+        index++;
+      } else {
+        tokens.push({ kind: "separator", value: "|" });
+      }
       continue;
     }
     if (character === ";") {
-      const error = finishSegment();
-      if (error) return { error };
+      finishWord();
+      tokens.push({ kind: "separator", value: ";" });
       continue;
     }
-    token += character;
-    tokenStarted = true;
+    if (character === ">") {
+      if (wordStarted) {
+        if (!wordQuotedOrEscaped && /^\d+$/.test(word)) {
+          if (word !== "1" && word !== "2")
+            return {
+              error: `file descriptor ${word} redirection is not allowed in plan mode`,
+            };
+          word = "";
+          wordStarted = false;
+        } else {
+          finishWord();
+        }
+      }
+      const next = command.charAt(index + 1);
+      if (next === ">") {
+        tokens.push({ kind: "redirect", op: ">>" });
+        index++;
+      } else if (next === "&") {
+        tokens.push({ kind: "redirect", op: ">&" });
+        index++;
+      } else if (next === "|") {
+        return { error: "clobber redirection is not allowed in plan mode" };
+      } else {
+        tokens.push({ kind: "redirect", op: ">" });
+      }
+      continue;
+    }
+    if (
+      character === "{" ||
+      character === "}" ||
+      character === "*" ||
+      character === "?" ||
+      character === "["
+    )
+      return {
+        error: "brace and glob expansion are not allowed in plan mode commands",
+      };
+    word += character;
+    wordStarted = true;
   }
-  if (quote !== undefined) return { error: "unterminated shell quote" };
-  const finalError = finishSegment();
-  if (finalError) return { error: finalError };
+  finishWord();
+  return { tokens };
+}
+
+function validateRedirect(op: RedirectOp, target: string): string | undefined {
+  if (op === ">&") {
+    if (target !== "1" && target !== "2")
+      return "redirection with >& only allows fd duplication in plan mode";
+    return undefined;
+  }
+  if (target !== "/dev/null")
+    return "redirection is only allowed to /dev/null in plan mode";
+  return undefined;
+}
+
+function parseTokens(tokens: readonly LexToken[]): SegmentsResult {
+  const segments: string[][] = [];
+  let segment: string[] = [];
+  let segmentHasActivity = false;
+  let trailingOperator: "&&" | "||" | "|" | undefined;
+
+  let index = 0;
+  while (index < tokens.length) {
+    const token = tokens[index];
+    if (token === undefined) break;
+    if (token.kind === "word") {
+      segment.push(token.value);
+      segmentHasActivity = true;
+      trailingOperator = undefined;
+      index++;
+      continue;
+    }
+    if (token.kind === "redirect") {
+      const target = tokens[index + 1];
+      if (target === undefined || target.kind !== "word")
+        return { error: "redirection requires a target in plan mode" };
+      const error = validateRedirect(token.op, target.value);
+      if (error) return { error };
+      segmentHasActivity = true;
+      trailingOperator = undefined;
+      index += 2;
+      continue;
+    }
+    if (token.value === "\n") {
+      if (segment.length > 0) {
+        segments.push(segment);
+        segment = [];
+        segmentHasActivity = false;
+      } else if (segmentHasActivity) {
+        return { error: "empty commands are not allowed in plan mode" };
+      }
+      index++;
+      continue;
+    }
+    if (segment.length === 0)
+      return {
+        error:
+          "empty command segments and surrounding operators are not allowed",
+      };
+    segments.push(segment);
+    segment = [];
+    segmentHasActivity = false;
+    trailingOperator = token.value === ";" ? undefined : token.value;
+    index++;
+  }
+  if (trailingOperator !== undefined)
+    return {
+      error: "empty command segments and surrounding operators are not allowed",
+    };
+  if (segment.length > 0) segments.push(segment);
+  else if (segmentHasActivity)
+    return { error: "empty commands are not allowed in plan mode" };
+  if (segments.length === 0)
+    return { error: "empty commands are not allowed in plan mode" };
   return { segments };
 }
 
 function firstArg(args: readonly string[]): string | undefined {
   return args[0];
+}
+
+function validateCd(args: readonly string[]): string | undefined {
+  let optionsEnded = false;
+  let pathSeen = false;
+  for (const arg of args) {
+    if (!optionsEnded && arg === "--") {
+      optionsEnded = true;
+      continue;
+    }
+    if (!optionsEnded && (arg === "-L" || arg === "-P")) {
+      if (pathSeen)
+        return "cd options must come before the directory in plan mode";
+      continue;
+    }
+    if (!optionsEnded && arg.startsWith("-") && arg !== "-")
+      return `cd option ${arg} is not allowed in plan mode`;
+    if (pathSeen) return "cd accepts at most one directory in plan mode";
+    pathSeen = true;
+  }
+  return undefined;
 }
 
 function rejectArgsMatching(
@@ -304,6 +505,12 @@ function validateGit(args: readonly string[]): string | undefined {
       index++;
       continue;
     }
+    if (arg === "-C") {
+      const path = args[index + 1];
+      if (path === undefined) return "git -C requires a path in plan mode";
+      index += 2;
+      continue;
+    }
     if (arg.startsWith("-"))
       return `git global option ${arg} is blocked in plan mode`;
     break;
@@ -472,15 +679,277 @@ function validateUniq(args: readonly string[]): string | undefined {
   return undefined;
 }
 
+const SED_REJECTED_DELIMITERS = new Set(["", "\n", "\\", " ", "\t"]);
+const SED_SAFE_FLAGS = new Set(["g", "p", "i", "I", "m", "M"]);
+
+function validateSedScript(script: string): string | undefined {
+  let index = 0;
+  const length = script.length;
+  const isDigit = (character: string): boolean =>
+    character >= "0" && character <= "9";
+
+  const skipDigits = (): number => {
+    const start = index;
+    while (index < length && isDigit(script.charAt(index))) index++;
+    return index - start;
+  };
+
+  const skipSpace = (): void => {
+    while (index < length) {
+      const character = script.charAt(index);
+      if (character === " " || character === "\t") index++;
+      else break;
+    }
+  };
+
+  const skipSeparators = (): void => {
+    while (index < length) {
+      const character = script.charAt(index);
+      if (
+        character === " " ||
+        character === "\t" ||
+        character === "\n" ||
+        character === ";"
+      )
+        index++;
+      else break;
+    }
+  };
+
+  const isAddressStart = (character: string): boolean =>
+    character === "$" ||
+    character === "/" ||
+    character === "\\" ||
+    isDigit(character);
+
+  const scanDelimited = (
+    delimiter: string,
+    error: string,
+  ): string | undefined => {
+    while (index < length) {
+      const character = script.charAt(index);
+      if (character === "\n") return error;
+      if (character === "\\") {
+        if (index + 1 >= length) return error;
+        index += 2;
+        continue;
+      }
+      if (character === delimiter) {
+        index++;
+        return undefined;
+      }
+      index++;
+    }
+    return error;
+  };
+
+  const scanExpression = (delimiter: string): string | undefined =>
+    scanDelimited(delimiter, "unterminated sed expression in plan mode");
+
+  const scanDelimitedPair = (kind: string): string | undefined => {
+    const delimiter = script.charAt(index);
+    if (SED_REJECTED_DELIMITERS.has(delimiter))
+      return `unrecognized sed ${kind} in plan mode`;
+    index++;
+    const firstError = scanExpression(delimiter);
+    if (firstError) return firstError;
+    return scanExpression(delimiter);
+  };
+
+  const parseAddress = (): string | undefined => {
+    const character = script.charAt(index);
+    if (character === "$") {
+      index++;
+      return undefined;
+    }
+    if (isDigit(character)) {
+      skipDigits();
+      if (script.charAt(index) === "~") {
+        index++;
+        if (skipDigits() === 0) return "unrecognized sed address in plan mode";
+      }
+      return undefined;
+    }
+    let delimiter: string;
+    if (character === "/") {
+      delimiter = "/";
+      index++;
+    } else if (character === "\\") {
+      delimiter = script.charAt(index + 1);
+      if (SED_REJECTED_DELIMITERS.has(delimiter))
+        return "unrecognized sed address in plan mode";
+      index += 2;
+    } else {
+      return "unrecognized sed address in plan mode";
+    }
+    return scanDelimited(delimiter, "unterminated sed address in plan mode");
+  };
+
+  skipSeparators();
+  while (index < length) {
+    if (isAddressStart(script.charAt(index))) {
+      const addressError = parseAddress();
+      if (addressError) return addressError;
+      skipSpace();
+      if (script.charAt(index) === ",") {
+        index++;
+        skipSpace();
+        if (!isAddressStart(script.charAt(index)))
+          return "sed range requires a second address in plan mode";
+        const rangeError = parseAddress();
+        if (rangeError) return rangeError;
+        skipSpace();
+      }
+    } else {
+      skipSpace();
+    }
+
+    const command = script.charAt(index);
+    if (command === "") return "unrecognized sed script form in plan mode";
+    if (command === "p" || command === "d" || command === "=") {
+      index++;
+    } else if (command === "q" || command === "l") {
+      index++;
+      skipSpace();
+      skipDigits();
+    } else if (command === "s") {
+      index++;
+      const pairError = scanDelimitedPair("substitution");
+      if (pairError) return pairError;
+      while (index < length) {
+        const flag = script.charAt(index);
+        if (flag === " " || flag === "\t" || flag === ";" || flag === "\n")
+          break;
+        if (flag === "e" || flag === "w" || flag === "W")
+          return `sed substitution flag ${flag} runs commands or writes files and is blocked in plan mode`;
+        if (!SED_SAFE_FLAGS.has(flag) && !isDigit(flag))
+          return `sed substitution flag ${flag} is not allowed in plan mode`;
+        index++;
+      }
+    } else if (command === "y") {
+      index++;
+      const pairError = scanDelimitedPair("transliteration");
+      if (pairError) return pairError;
+    } else if (
+      command === "w" ||
+      command === "W" ||
+      command === "r" ||
+      command === "R" ||
+      command === "e"
+    ) {
+      return `sed command ${command} runs commands or accesses files and is blocked in plan mode`;
+    } else {
+      return `sed script form ${command} is not allowed in plan mode`;
+    }
+    skipSpace();
+    const separator = script.charAt(index);
+    if (separator === "") return undefined;
+    if (separator !== ";" && separator !== "\n")
+      return "unrecognized sed script form in plan mode";
+    skipSeparators();
+  }
+  return undefined;
+}
+
+function validateSed(args: readonly string[]): string | undefined {
+  const expressions: string[] = [];
+  const positionals: string[] = [];
+  let optionsEnded = false;
+
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === undefined) break;
+    if (!optionsEnded && arg === "--") {
+      optionsEnded = true;
+      continue;
+    }
+    if (!optionsEnded && arg.startsWith("--")) {
+      if (arg === "--in-place" || arg.startsWith("--in-place="))
+        return "sed --in-place modifies files and is blocked in plan mode";
+      if (arg === "--file" || arg.startsWith("--file="))
+        return "sed --file reads a script file and is blocked in plan mode";
+      if (arg === "--expression") {
+        const expression = args[index + 1];
+        if (expression === undefined)
+          return "sed --expression requires a script in plan mode";
+        expressions.push(expression);
+        index++;
+        continue;
+      }
+      if (arg.startsWith("--expression=")) {
+        expressions.push(arg.slice("--expression=".length));
+        continue;
+      }
+      if (
+        arg === "--quiet" ||
+        arg === "--silent" ||
+        arg === "--regexp-extended" ||
+        arg === "--separate" ||
+        arg === "--posix" ||
+        arg === "--unbuffered" ||
+        arg === "--null-data"
+      )
+        continue;
+      return `sed option ${arg} is not allowed in plan mode`;
+    }
+    if (!optionsEnded && arg.startsWith("-") && arg !== "-") {
+      const letters = arg.slice(1);
+      for (let letterIndex = 0; letterIndex < letters.length; letterIndex++) {
+        const letter = letters.charAt(letterIndex);
+        if (letter === "i" || letter === "f")
+          return `sed option ${arg} can modify files or run a script file and is blocked in plan mode`;
+        if (letter === "e") {
+          const attached = letters.slice(letterIndex + 1);
+          if (attached.length > 0) {
+            expressions.push(attached);
+          } else {
+            const expression = args[index + 1];
+            if (expression === undefined)
+              return "sed -e requires a script in plan mode";
+            expressions.push(expression);
+            index++;
+          }
+          break;
+        }
+        if (
+          letter === "n" ||
+          letter === "E" ||
+          letter === "r" ||
+          letter === "s" ||
+          letter === "u" ||
+          letter === "z"
+        )
+          continue;
+        return `sed option -${letter} is not allowed in plan mode`;
+      }
+      continue;
+    }
+    positionals.push(arg);
+  }
+
+  if (expressions.length > 0) {
+    for (const script of expressions) {
+      const error = validateSedScript(script);
+      if (error) return error;
+    }
+    return undefined;
+  }
+  const script = positionals[0];
+  if (script === undefined) return "sed requires a script in plan mode";
+  return validateSedScript(script);
+}
+
 type Validator = (args: readonly string[]) => string | undefined;
 
 const VALIDATORS: Record<string, Validator> = {
   ls: () => undefined,
   pwd: () => undefined,
+  cd: validateCd,
   cat: () => undefined,
   head: () => undefined,
   tail: validateTail,
   grep: () => undefined,
+  sed: validateSed,
   rg: validateRg,
   find: validateFind,
   fd: validateFd,
@@ -527,9 +996,11 @@ function validateSegment(segment: readonly string[]): string | undefined {
 export function readOnlyShellError(command: string): string | undefined {
   if (command.trim().length === 0)
     return "empty commands are not allowed in plan mode";
-  const tokenized = tokenize(command);
-  if ("error" in tokenized) return tokenized.error;
-  for (const segment of tokenized.segments) {
+  const lexed = lex(command);
+  if ("error" in lexed) return lexed.error;
+  const parsed = parseTokens(lexed.tokens);
+  if ("error" in parsed) return parsed.error;
+  for (const segment of parsed.segments) {
     const error = validateSegment(segment);
     if (error) return error;
   }
