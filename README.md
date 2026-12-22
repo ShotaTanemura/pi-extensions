@@ -48,15 +48,31 @@ Unknown tools and MCP tools are blocked unless their metadata declares
 unverified, so only enable extensions whose tool annotations you trust.
 `ExitPlanMode` is active only in plan mode.
 
-`bash` stays active but its command is tokenized and checked against a strict
-read-only allowlist. Compound commands are allowed only when every segment
-passes. Redirection, heredocs, process substitution, command substitution,
-backticks, variable expansion, environment assignment prefixes, backslashes,
-comments, backgrounding, and newlines are rejected. `;`, `&&`, `||`, and `|`
-split segments when each side is allowed. Commands whose arguments can write
-files or run programs are rejected even when the command itself is read-only.
-The list is a guardrail, not a sandbox; the `tool_call` handler enforces it for
-every direct, nested, and codemode call.
+`bash` stays active but its command is checked with a quote-aware lexer
+against a strict read-only allowlist. Compound commands are allowed only when
+every segment passes; `;`, `&&`, `||`, `|`, and bare newlines split segments,
+and backslash-newline joins lines. Single quotes are literal. Double quotes
+allow escaped `"`, `\`, `$`, and backtick, keep other backslashes literal, and
+join lines on backslash-newline; unescaped `$` and backticks inside them are
+rejected. Unquoted backslashes escape the next character. Unquoted `$`,
+backticks, comments, backgrounding, parentheses, brace expansion, globs,
+environment assignment prefixes, input redirection, heredocs, and process
+substitution are rejected, as are unterminated quotes. Unquoted `{`, `}`,
+`*`, `?`, and `[` are rejected because expansion can turn an argument into an
+option such as `-i`. Redirects are allowed only to `/dev/null` (`>`, `>>`,
+`1>`, `2>`, `&>`) or as fd duplication (`2>&1`, `1>&2`, `>&1`, `>&2`), and are
+stripped before the command validator runs. A redirect must precede a command
+in the same segment; a redirect-only segment is rejected. Commands whose
+arguments can write files or run programs are rejected even when the command
+itself is read-only. `cd` accepts at most one directory,
+repeatable `-L` or `-P` before it, and `--`. `git` accepts repeatable `-C`
+with the path as its argument before its read-only subcommand. Paths given to
+`cd` or `git -C` can point at any local repository, and git honors the target
+repository's configuration. `sed` accepts a read-only script subset: line addresses and
+ranges, `p`, `d`, `q`, `=`, `l`, `s` without `e`, `w`, or `W` flags, and `y`,
+while in-place and file options and the `e`, `w`, `W`, `r`, and `R` commands
+are blocked. The list is a guardrail, not a sandbox; the `tool_call` handler
+enforces it for every direct, nested, and codemode call.
 
 The model receives plan-mode instructions through the `plan-mode` system prompt
 section. When the plan is ready, the model calls `ExitPlanMode` with the plan
