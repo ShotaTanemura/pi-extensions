@@ -10,9 +10,9 @@ bun run check
 prek run --all-files
 ```
 
-`prek` is installed separately, as `README.md` describes. It is not a
-dependency, so `bunx prek` would download the npm package, whose binary does not
-start on NixOS.
+Install `prek` separately (`uv tool install prek`), then run
+`prek install --allow-missing-config` once per clone. It is not a dependency, so
+`bunx prek` would download the npm package, whose binary does not start on NixOS.
 
 Never bypass a hook with `--no-verify`. If a gate fails, fix the finding.
 
