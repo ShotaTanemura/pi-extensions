@@ -13,6 +13,7 @@ const REQUIRED = [
   "AskUserQuestion",
   "TodoWrite",
   "WebSearch",
+  "WebFetch",
   "Skill tool",
   "disable-model-invocation",
   "argument-hint",
