@@ -20,7 +20,11 @@ import {
   type PlanModeState,
   reconstructPlanMode,
 } from "./plan-mode-state.ts";
-import { type PlanReviewAction, showPlanReview } from "./plan-mode-view.ts";
+import {
+  PLAN_REVIEW_OPTIONS,
+  type PlanReviewAction,
+  showPlanReview,
+} from "./plan-mode-view.ts";
 import { sanitizeMultiline } from "./sanitize.ts";
 
 const STATUS_KEY = "plan-mode";
@@ -31,7 +35,7 @@ const PLAN_MODE_PROMPT = `Plan mode is active. Explore and analyze the repositor
 - Only read-only tools are available. Built-in edit and write, plus SendMessage, are blocked.
 - bash allows only a strict read-only command allowlist; powershell is blocked.
 - When the plan is ready, call ExitPlanMode with the full plan in the plan parameter.
-- If ExitPlanMode reports that approval needs an interactive TUI, present the plan in your response and do not call ExitPlanMode again.
+- ExitPlanMode can request approval through the interactive TUI or an RPC client that handles extension UI dialogs. If it reports that approval is unavailable, present the plan in your response and do not call ExitPlanMode again.
 Do not modify files, install packages, or run commands with side effects.`;
 
 const ExitPlanModeParams = Type.Object({
@@ -45,6 +49,40 @@ interface ExitPlanModeDetails {
   action: PlanReviewAction | "unavailable";
   plan: string;
   feedback?: string | undefined;
+}
+
+const RPC_REVIEW_TITLE_PREFIX =
+  "Review this plan and choose a review decision:";
+
+const RPC_REVIEW_OPTIONS = [
+  ...PLAN_REVIEW_OPTIONS,
+  { action: "cancel" as const, label: "Cancel" },
+];
+
+function rpcReviewAction(choice: string | undefined): PlanReviewAction {
+  return (
+    RPC_REVIEW_OPTIONS.find((option) => option.label === choice)?.action ??
+    "cancel"
+  );
+}
+
+async function withAbort<T>(
+  start: () => Promise<T>,
+  signal: AbortSignal | undefined,
+  abortedValue: T,
+): Promise<T> {
+  if (!signal) return start();
+  if (signal.aborted) return abortedValue;
+  let onAbort = (): void => {};
+  const aborted = new Promise<T>((resolve) => {
+    onAbort = () => resolve(abortedValue);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([start(), aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 
 function arraysEqual(
@@ -77,6 +115,15 @@ export function registerPlanMode(pi: ExtensionAPI): void {
     type: "boolean",
     default: false,
   });
+
+  pi.registerFlag("rpc-dialogs", {
+    description: "Allow plan approval through RPC extension UI dialogs",
+    type: "boolean",
+    default: false,
+  });
+
+  const rpcDialogsEnabled = (ctx: ExtensionContext): boolean =>
+    ctx.mode === "rpc" && ctx.hasUI && pi.getFlag("rpc-dialogs") === true;
 
   function snapshot(): PlanModeState {
     const state: PlanModeState = {
@@ -324,11 +371,12 @@ export function registerPlanMode(pi: ExtensionAPI): void {
     defaultActive: false,
     label: "Exit Plan Mode",
     description:
-      "Submit the completed plan for user approval and leave plan mode. Pass the full plan text. Approval is available only in the interactive TUI.",
+      "Submit the completed plan for user approval and leave plan mode. Pass the full plan text. Approval is available in the interactive TUI or through an RPC client that handles extension UI dialogs; print and json modes must present the plan in the response instead.",
     promptSnippet: "Submit the completed plan for approval and exit plan mode",
     promptGuidelines: [
       "Call ExitPlanMode with the complete plan when plan mode work is ready for review.",
-      "Do not call ExitPlanMode in headless modes after it reports that approval needs an interactive TUI.",
+      "ExitPlanMode requests approval through the interactive TUI or an RPC client that handles extension UI dialogs.",
+      "When approval is unavailable, present the plan in your response after ExitPlanMode reports it is unavailable and do not call ExitPlanMode again.",
     ],
     parameters: ExitPlanModeParams,
     executionMode: "sequential",
@@ -375,9 +423,11 @@ export function registerPlanMode(pi: ExtensionAPI): void {
       }
       rememberPlan(planText);
 
-      if (ctx.mode !== "tui") {
+      const isTui = ctx.mode === "tui";
+      const isRpc = rpcDialogsEnabled(ctx);
+      if (!isTui && !isRpc) {
         return textResult(
-          "Plan approval requires an interactive TUI. Stay in plan mode, present the plan to the user in your response, and do not call ExitPlanMode again.",
+          "Plan approval requires an interactive TUI or an RPC client that handles extension UI dialogs. Stay in plan mode, present the plan to the user in your response, and do not call ExitPlanMode again.",
           { action: "unavailable", plan: planText },
         );
       }
@@ -385,11 +435,29 @@ export function registerPlanMode(pi: ExtensionAPI): void {
       const reviewGeneration = generation;
       pendingApproval = true;
       try {
-        const outcome: { action: PlanReviewAction } = await showPlanReview(
-          ctx,
-          planText,
-          signal,
-        );
+        let action: PlanReviewAction;
+        if (isTui) {
+          const outcome: { action: PlanReviewAction } = await showPlanReview(
+            ctx,
+            planText,
+            signal,
+          );
+          action = outcome.action;
+        } else {
+          const choice = await withAbort(
+            () =>
+              ctx.ui.select(
+                `${RPC_REVIEW_TITLE_PREFIX}\n\n${planText}`,
+                RPC_REVIEW_OPTIONS.map((option) => option.label),
+                signal
+                  ? { signal, blockedKind: "permission" }
+                  : { blockedKind: "permission" },
+              ),
+            signal,
+            undefined,
+          );
+          action = rpcReviewAction(choice);
+        }
         if (reviewGeneration !== generation) {
           return textResult(
             "Plan review was discarded because the session changed. Stay in plan mode.",
@@ -403,7 +471,7 @@ export function registerPlanMode(pi: ExtensionAPI): void {
           });
         }
 
-        switch (outcome.action) {
+        switch (action) {
           case "execute": {
             leavePlanMode(ctx, false);
             try {
@@ -433,19 +501,39 @@ export function registerPlanMode(pi: ExtensionAPI): void {
               { action: "keep", plan: planText },
             );
           case "refine": {
-            const feedback = await ctx.ui.editor(
-              "Refine the plan (feedback for the model)",
-            );
-            if (reviewGeneration !== generation || signal?.aborted) {
+            const feedback = isRpc
+              ? await withAbort(
+                  () =>
+                    ctx.ui.editor("Refine the plan (feedback for the model)"),
+                  signal,
+                  undefined,
+                )
+              : await ctx.ui.editor("Refine the plan (feedback for the model)");
+            if (reviewGeneration !== generation || (isTui && signal?.aborted)) {
               return textResult(
                 "Plan review was discarded because the session changed. Stay in plan mode.",
                 { action: "cancel", plan: planText },
+              );
+            }
+            if (signal?.aborted) {
+              return textResult(
+                "Plan review was cancelled. Stay in plan mode.",
+                {
+                  action: "cancel",
+                  plan: planText,
+                },
               );
             }
             if (feedback === undefined) {
               return textResult(
                 "Plan refinement was cancelled. Stay in plan mode.",
                 { action: "cancel", plan: planText },
+              );
+            }
+            if (isRpc && feedback.trim().length === 0) {
+              return textResult(
+                "No refinement feedback was provided. Stay in plan mode and ask the user what to change before calling ExitPlanMode again.",
+                { action: "keep", plan: planText },
               );
             }
             return textResult(

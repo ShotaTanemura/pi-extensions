@@ -60,7 +60,7 @@ export const MECHANICS = [
   {
     name: "plan mode",
     status: "partial",
-    note: "uses /plan, Ctrl+Alt+P, and --plan instead of Shift+Tab; approval runs only in the TUI; plans persist only in session entries; readOnlyHint is trusted and unverified; Agent children are forced to read, grep, find, ls",
+    note: "uses /plan, Ctrl+Alt+P, and --plan instead of Shift+Tab; approval runs in the interactive TUI or an RPC client that handles extension UI dialogs and passes --rpc-dialogs; plans persist only in session entries; readOnlyHint is trusted and unverified; Agent children are forced to read, grep, find, ls",
   },
   {
     name: "model roles",

@@ -22,7 +22,7 @@ interface ToolDef {
   execute?: (
     id: string,
     params: Record<string, unknown>,
-    signal: undefined,
+    signal: AbortSignal | undefined,
     onUpdate: undefined,
     ctx: unknown,
   ) => Promise<unknown>;
@@ -176,18 +176,35 @@ function makeCtx(
   state: ReturnType<typeof fakePi>,
   overrides: {
     mode?: "tui" | "rpc" | "json" | "print";
+    hasUI?: boolean;
     custom?: () => Promise<unknown>;
-    editor?: () => Promise<string | undefined>;
+    editor?: (title: string) => Promise<string | undefined>;
+    select?: (
+      title: string,
+      options: string[],
+      selectOptions?: {
+        signal?: AbortSignal | undefined;
+        blockedKind?: string | undefined;
+      },
+    ) => Promise<string | undefined>;
     branch?: Entry[];
   } = {},
 ) {
   const notices: Array<{ message: string; type?: string | undefined }> = [];
   const statuses = new Map<string, string | undefined>();
+  const selectCalls: Array<{
+    title: string;
+    options: string[];
+    signal?: AbortSignal | undefined;
+    blockedKind?: string | undefined;
+  }> = [];
+  const editorTitles: string[] = [];
   const mode = overrides.mode ?? "tui";
+  const hasUI = overrides.hasUI ?? (mode !== "print" && mode !== "json");
   const ctx = {
     cwd: "/work",
     mode,
-    hasUI: mode !== "print" && mode !== "json",
+    hasUI,
     ui: {
       notify(message: string, type?: string) {
         notices.push({ message, type });
@@ -200,8 +217,27 @@ function makeCtx(
           ? await overrides.custom()
           : { action: "cancel" };
       },
-      async editor() {
-        return overrides.editor ? await overrides.editor() : undefined;
+      async select(
+        title: string,
+        options: string[],
+        selectOptions?: {
+          signal?: AbortSignal | undefined;
+          blockedKind?: string | undefined;
+        },
+      ) {
+        selectCalls.push({
+          title,
+          options: [...options],
+          signal: selectOptions?.signal,
+          blockedKind: selectOptions?.blockedKind,
+        });
+        return overrides.select
+          ? await overrides.select(title, options, selectOptions)
+          : undefined;
+      },
+      async editor(title: string) {
+        editorTitles.push(title);
+        return overrides.editor ? await overrides.editor(title) : undefined;
       },
     },
     sessionManager: {
@@ -210,7 +246,7 @@ function makeCtx(
     },
     modelRegistry: { getAll: () => [], getAvailable: () => [] },
   };
-  return { ctx: ctx as never, notices, statuses };
+  return { ctx: ctx as never, notices, statuses, selectCalls, editorTitles };
 }
 
 function textOf(result: unknown): string {
@@ -235,10 +271,11 @@ async function exitPlan(
   state: ReturnType<typeof fakePi>,
   ctx: unknown,
   plan: string,
+  signal?: AbortSignal,
 ) {
   const tool = state.tools.get("ExitPlanMode");
   if (!tool?.execute) throw new Error("ExitPlanMode was not registered");
-  return tool.execute("call", { plan }, undefined, undefined, ctx);
+  return tool.execute("call", { plan }, signal, undefined, ctx);
 }
 
 function toolCall(toolName: string, input: Record<string, unknown> = {}) {
@@ -490,7 +527,7 @@ describe("plan mode", () => {
     ).toBeUndefined();
   });
 
-  test.each(["rpc", "json", "print"] as const)(
+  test.each(["json", "print"] as const)(
     "ExitPlanMode stays in plan mode in %s mode",
     async (mode) => {
       const state = fakePi();
@@ -510,6 +547,66 @@ describe("plan mode", () => {
       expect(state.sent).toHaveLength(0);
     },
   );
+
+  test("ExitPlanMode stays unavailable in RPC mode without a UI", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, { mode: "rpc", hasUI: false });
+    const result = await exitPlan(state, review.ctx, "1. Ship plan mode");
+    expect(detailsOf(result).action).toBe("unavailable");
+    expect(textOf(result)).toContain("RPC client");
+    expect(review.selectCalls).toHaveLength(0);
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(state.active()).not.toContain("edit");
+    expect(state.sent).toHaveLength(0);
+  });
+
+  test("ExitPlanMode stays unavailable in RPC mode without dialog support", async () => {
+    const state = fakePi();
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, { mode: "rpc" });
+    const result = await exitPlan(state, review.ctx, "1. Ship plan mode");
+    expect(detailsOf(result).action).toBe("unavailable");
+    expect(textOf(result)).toContain("RPC client");
+    expect(review.selectCalls).toHaveLength(0);
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(state.sent).toHaveLength(0);
+  });
+
+  test.each(["json", "print"] as const)(
+    "ExitPlanMode stays unavailable in %s mode even with a UI shim",
+    async (mode) => {
+      const state = fakePi();
+      state.setFlag("rpc-dialogs", true);
+      registerPlanMode(state.pi as never);
+      const initial = makeCtx(state);
+      await toggle(state, initial.ctx);
+      const headless = makeCtx(state, { mode, hasUI: true });
+      const result = await exitPlan(state, headless.ctx, "1. Ship plan mode");
+      expect(detailsOf(result).action).toBe("unavailable");
+      expect(headless.selectCalls).toHaveLength(0);
+      expect(state.active()).toContain("ExitPlanMode");
+    },
+  );
+
+  test("TUI approval ignores the RPC dialog flag", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      custom: async () => ({ action: "execute" }),
+    });
+    const result = await exitPlan(state, review.ctx, "1. Add the module");
+    expect(detailsOf(result).action).toBe("execute");
+    expect(review.selectCalls).toHaveLength(0);
+  });
 
   test("TUI Execute leaves plan mode, restores tools and starts implementation", async () => {
     const state = fakePi();
@@ -558,6 +655,57 @@ describe("plan mode", () => {
     expect(state.sent).toHaveLength(0);
   });
 
+  test("TUI empty refine feedback keeps its existing refine result", async () => {
+    const state = fakePi();
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      custom: async () => ({ action: "refine" }),
+      editor: async () => "   ",
+    });
+    const result = await exitPlan(state, review.ctx, "1. Add the module");
+    expect(detailsOf(result).action).toBe("refine");
+    expect(detailsOf(result).feedback).toBe("   ");
+    expect(state.active()).toContain("ExitPlanMode");
+  });
+
+  test("TUI refine abort keeps the discarded result", async () => {
+    const state = fakePi();
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const controller = new AbortController();
+    let editorStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      editorStarted = resolve;
+    });
+    let resolveFeedback: (value: string | undefined) => void = () => {};
+    const review = makeCtx(state, {
+      custom: async () => ({ action: "refine" }),
+      editor: () => {
+        editorStarted();
+        return new Promise<string | undefined>((resolve) => {
+          resolveFeedback = resolve;
+        });
+      },
+    });
+    const pending = exitPlan(
+      state,
+      review.ctx,
+      "1. Add the module",
+      controller.signal,
+    );
+    await started;
+    controller.abort();
+    resolveFeedback("split step 2");
+    const result = await pending;
+    expect(detailsOf(result).action).toBe("cancel");
+    expect(textOf(result)).toContain("discarded");
+    expect(state.sent).toHaveLength(0);
+    expect(state.active()).toContain("ExitPlanMode");
+  });
+
   test.each([
     ["keep", "keep planning"],
     ["cancel", "cancelled"],
@@ -574,6 +722,432 @@ describe("plan mode", () => {
     expect(textOf(result).toLowerCase()).toContain(text);
     expect(state.active()).toContain("ExitPlanMode");
     expect(state.active()).not.toContain("edit");
+  });
+
+  test("RPC Execute leaves plan mode, restores tools and starts implementation", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const plan = "1. Add the module\n2. Test it";
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async (_title, options) => {
+        expect(options).toEqual([
+          "Execute",
+          "Keep planning",
+          "Refine with feedback",
+          "Cancel",
+        ]);
+        return "Execute";
+      },
+    });
+    const result = await exitPlan(state, review.ctx, plan);
+    const call = review.selectCalls[0];
+    expect(call?.title).toContain(plan);
+    expect(call?.title.toLowerCase()).toContain("review");
+    expect(call?.blockedKind).toBe("permission");
+    expect(detailsOf(result).action).toBe("execute");
+    expect(textOf(result)).toContain("Plan approved");
+    expect(state.active()).not.toContain("ExitPlanMode");
+    expect(state.active()).toContain("edit");
+    expect(state.active()).toContain("write");
+    expect(state.sent).toHaveLength(1);
+    expect(state.sent[0]?.message).toMatchObject({
+      customType: "plan-approved",
+    });
+    expect(state.sent[0]?.options).toEqual({
+      deliverAs: "followUp",
+      triggerTurn: true,
+    });
+    expect(state.branch().at(-1)?.data).toMatchObject({
+      enabled: false,
+      removedTools: [],
+      plan,
+    });
+    expect(review.statuses.get("plan-mode")).toBeUndefined();
+  });
+
+  test("RPC Keep planning keeps plan mode active", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Keep planning",
+    });
+    const result = await exitPlan(state, review.ctx, "1. Add the module");
+    expect(detailsOf(result).action).toBe("keep");
+    expect(textOf(result).toLowerCase()).toContain("keep planning");
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(state.active()).not.toContain("edit");
+    expect(state.sent).toHaveLength(0);
+  });
+
+  test("RPC Refine returns feedback and stays in plan mode", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Refine with feedback",
+      editor: async () => "split step 2",
+    });
+    const result = await exitPlan(state, review.ctx, "1. Add the module");
+    expect(review.editorTitles[0]?.toLowerCase()).toContain("refine");
+    expect(detailsOf(result).action).toBe("refine");
+    expect(textOf(result)).toContain("split step 2");
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(state.active()).not.toContain("edit");
+    expect(state.sent).toHaveLength(0);
+  });
+
+  test("RPC Cancel keeps plan mode active", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Cancel",
+    });
+    const result = await exitPlan(state, review.ctx, "1. Add the module");
+    expect(detailsOf(result).action).toBe("cancel");
+    expect(textOf(result).toLowerCase()).toContain("cancelled");
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(state.active()).not.toContain("edit");
+    expect(state.sent).toHaveLength(0);
+  });
+
+  test("RPC cancelled selection keeps plan mode active", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => undefined,
+    });
+    const result = await exitPlan(state, review.ctx, "1. Add the module");
+    expect(detailsOf(result).action).toBe("cancel");
+    expect(textOf(result).toLowerCase()).toContain("cancelled");
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(state.active()).not.toContain("edit");
+    expect(state.sent).toHaveLength(0);
+  });
+
+  test("RPC empty refine feedback keeps planning without treating it as feedback", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Refine with feedback",
+      editor: async () => "   \n  ",
+    });
+    const result = await exitPlan(state, review.ctx, "1. Add the module");
+    expect(detailsOf(result).action).toBe("keep");
+    expect(detailsOf(result).feedback).toBeUndefined();
+    expect(textOf(result).toLowerCase()).toContain("feedback");
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(state.active()).not.toContain("edit");
+    expect(state.sent).toHaveLength(0);
+  });
+
+  test("RPC refine cancelled at the editor cancels the review", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Refine with feedback",
+      editor: async () => undefined,
+    });
+    const result = await exitPlan(state, review.ctx, "1. Add the module");
+    expect(detailsOf(result).action).toBe("cancel");
+    expect(textOf(result).toLowerCase()).toContain("cancelled");
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(state.sent).toHaveLength(0);
+  });
+
+  test("RPC unknown review choice cancels the review", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Bogus",
+    });
+    const result = await exitPlan(state, review.ctx, "1. Add the module");
+    expect(detailsOf(result).action).toBe("cancel");
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(state.sent).toHaveLength(0);
+  });
+
+  test("RPC review forwards the abort signal and releases pending approval", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const controller = new AbortController();
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: () => new Promise<string | undefined>(() => {}),
+    });
+    const pending = exitPlan(
+      state,
+      review.ctx,
+      "1. Add the module",
+      controller.signal,
+    );
+    await Promise.resolve();
+    expect(review.selectCalls[0]?.signal).toBe(controller.signal);
+    expect(review.selectCalls[0]?.blockedKind).toBe("permission");
+    controller.abort();
+    const result = await pending;
+    expect(detailsOf(result).action).toBe("cancel");
+    expect(textOf(result).toLowerCase()).toContain("cancelled");
+    expect(state.sent).toHaveLength(0);
+
+    const retry = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Keep planning",
+    });
+    const retryResult = await exitPlan(state, retry.ctx, "1. Add the module");
+    expect(detailsOf(retryResult).action).toBe("keep");
+  });
+
+  test("RPC Execute resolved after abort still cancels", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const controller = new AbortController();
+    let resolveSelection: (value: string | undefined) => void = () => {};
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: () =>
+        new Promise<string | undefined>((resolve) => {
+          resolveSelection = resolve;
+        }),
+    });
+    const pending = exitPlan(
+      state,
+      review.ctx,
+      "1. Add the module",
+      controller.signal,
+    );
+    await Promise.resolve();
+    controller.abort();
+    resolveSelection("Execute");
+    const result = await pending;
+    expect(detailsOf(result).action).toBe("cancel");
+    expect(state.sent).toHaveLength(0);
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(state.active()).not.toContain("edit");
+  });
+
+  test("RPC review aborts while the refine editor is pending", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const controller = new AbortController();
+    let editorStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      editorStarted = resolve;
+    });
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Refine with feedback",
+      editor: () => {
+        editorStarted();
+        return new Promise<string | undefined>(() => {});
+      },
+    });
+    const pending = exitPlan(
+      state,
+      review.ctx,
+      "1. Add the module",
+      controller.signal,
+    );
+    await started;
+    controller.abort();
+    const result = await pending;
+    expect(detailsOf(result).action).toBe("cancel");
+    expect(textOf(result).toLowerCase()).toContain("cancelled");
+    expect(state.sent).toHaveLength(0);
+
+    const retry = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Keep planning",
+    });
+    const retryResult = await exitPlan(state, retry.ctx, "1. Add the module");
+    expect(detailsOf(retryResult).action).toBe("keep");
+  });
+
+  test("RPC review discards feedback after a session change during the editor", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    let editorStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      editorStarted = resolve;
+    });
+    let resolveFeedback: (value: string | undefined) => void = () => {};
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Refine with feedback",
+      editor: () => {
+        editorStarted();
+        return new Promise<string | undefined>((resolve) => {
+          resolveFeedback = resolve;
+        });
+      },
+    });
+    const pending = exitPlan(state, review.ctx, "1. Add the module");
+    await started;
+    await state.emit("session_tree", {}, makeCtx(state, { mode: "rpc" }).ctx);
+    resolveFeedback("split step 2");
+    const result = await pending;
+    expect(detailsOf(result).action).toBe("cancel");
+    expect(textOf(result)).toContain("discarded");
+    expect(state.sent).toHaveLength(0);
+    expect(state.active()).toContain("ExitPlanMode");
+  });
+
+  test("RPC select rejection releases pending approval", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => {
+        throw new Error("dialog failed");
+      },
+    });
+    let failure: unknown;
+    try {
+      await exitPlan(state, review.ctx, "1. Add the module");
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe("dialog failed");
+    expect(state.active()).toContain("ExitPlanMode");
+
+    const retry = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Keep planning",
+    });
+    const retryResult = await exitPlan(state, retry.ctx, "1. Add the module");
+    expect(detailsOf(retryResult).action).toBe("keep");
+  });
+
+  test("RPC editor rejection releases pending approval", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Refine with feedback",
+      editor: async () => {
+        throw new Error("editor failed");
+      },
+    });
+    let failure: unknown;
+    try {
+      await exitPlan(state, review.ctx, "1. Add the module");
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe("editor failed");
+    expect(state.active()).toContain("ExitPlanMode");
+
+    const retry = makeCtx(state, {
+      mode: "rpc",
+      select: async () => "Keep planning",
+    });
+    const retryResult = await exitPlan(state, retry.ctx, "1. Add the module");
+    expect(detailsOf(retryResult).action).toBe("keep");
+  });
+
+  test("an RPC review discarded after a session change cannot execute", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    let resolveSelection: (value: string | undefined) => void = () => {};
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: () =>
+        new Promise<string | undefined>((resolve) => {
+          resolveSelection = resolve;
+        }),
+    });
+    const pending = exitPlan(state, review.ctx, "1. Add the module");
+    await Promise.resolve();
+    await state.emit("session_tree", {}, makeCtx(state, { mode: "rpc" }).ctx);
+    resolveSelection("Execute");
+    const result = await pending;
+    expect(detailsOf(result).action).toBe("cancel");
+    expect(textOf(result)).toContain("discarded");
+    expect(state.sent).toHaveLength(0);
+    expect(state.active()).toContain("ExitPlanMode");
+  });
+
+  test("an RPC pending review blocks toggling and a second ExitPlanMode", async () => {
+    const state = fakePi();
+    state.setFlag("rpc-dialogs", true);
+    registerPlanMode(state.pi as never);
+    const initial = makeCtx(state);
+    await toggle(state, initial.ctx);
+    let resolveSelection: (value: string | undefined) => void = () => {};
+    const review = makeCtx(state, {
+      mode: "rpc",
+      select: () =>
+        new Promise<string | undefined>((resolve) => {
+          resolveSelection = resolve;
+        }),
+    });
+    const pending = exitPlan(state, review.ctx, "1. Add the module");
+    await Promise.resolve();
+    const toggleCtx = makeCtx(state, { mode: "rpc" });
+    await toggle(state, toggleCtx.ctx);
+    expect(state.active()).toContain("ExitPlanMode");
+    expect(toggleCtx.notices.at(-1)?.message).toContain(
+      "Plan review is in progress",
+    );
+    expect(
+      await state.emit("tool_call", toolCall("ExitPlanMode"), toggleCtx.ctx),
+    ).toMatchObject({ block: true });
+    resolveSelection("Keep planning");
+    const result = await pending;
+    expect(detailsOf(result).action).toBe("keep");
   });
 
   test("a pending review blocks toggling and a second ExitPlanMode", async () => {
