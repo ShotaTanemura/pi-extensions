@@ -46,6 +46,7 @@ const EXTENSION_TOOLS: Record<
   AskUserQuestion: {},
   Skill: {},
   WebSearch: {},
+  WebFetch: {},
   TodoWrite: {},
   Agent: {},
   SendMessage: {},
@@ -361,6 +362,13 @@ describe("plan mode", () => {
     expect(
       await state.emit("tool_call", toolCall("Agent"), ctx),
     ).toBeUndefined();
+    expect(
+      await state.emit(
+        "tool_call",
+        toolCall("WebFetch", { url: "https://example.com" }),
+        ctx,
+      ),
+    ).toBeUndefined();
 
     const original = [
       "read",
@@ -406,6 +414,7 @@ describe("plan mode", () => {
       "Agent",
       "TodoWrite",
       "WebSearch",
+      "WebFetch",
       "ExitPlanMode",
     ]) {
       expect(active).toContain(name);

@@ -42,6 +42,11 @@ export const MECHANICS = [
     note: "searches a local SearXNG instance configured by searxng.url in claude-compat.json and supports only query and limit",
   },
   {
+    name: "WebFetch",
+    status: "partial",
+    note: "fetches only public http(s) URLs with a browser-like user agent and returns readable text with 50,000-character paging; no model extraction, cache, or robots.txt handling",
+  },
+  {
     name: "Skill tool",
     status: "partial",
     note: "loads SKILL.md, resolves plugin:name, and appends args after the body without substituting $ARGUMENTS",
