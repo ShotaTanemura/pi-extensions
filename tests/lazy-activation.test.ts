@@ -9,6 +9,7 @@ const CLAUDE_TOOLS = [
   "SendMessage",
   "TodoWrite",
   "WebSearch",
+  "WebFetch",
 ];
 const SKILL_PATH = "/skills/grilling/SKILL.md";
 
@@ -107,7 +108,7 @@ const hasClaudeTools = (active: string[]) =>
   CLAUDE_TOOLS.every((tool) => active.includes(tool));
 
 describe("lazy tool activation", () => {
-  test("a fresh session has none of the six tools active", () => {
+  test("a fresh session has none of the seven tools active", () => {
     expect(fakePi().active()).toEqual(["read", "bash"]);
   });
 

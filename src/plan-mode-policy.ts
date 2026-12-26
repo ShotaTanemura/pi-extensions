@@ -33,6 +33,7 @@ const ALLOWED_COMPAT = new Set([
   "Skill",
   "TodoWrite",
   "WebSearch",
+  "WebFetch",
 ]);
 
 const BUILTIN_NAMES = new Set([

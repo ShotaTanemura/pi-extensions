@@ -47,6 +47,7 @@ describe("plan mode tool policy", () => {
     expect(isToolAllowedInPlanMode(extension("Skill"))).toBe(true);
     expect(isToolAllowedInPlanMode(extension("TodoWrite"))).toBe(true);
     expect(isToolAllowedInPlanMode(extension("WebSearch"))).toBe(true);
+    expect(isToolAllowedInPlanMode(extension("WebFetch"))).toBe(true);
     expect(isToolAllowedInPlanMode(extension("Agent"))).toBe(true);
     expect(isToolAllowedInPlanMode(extension("SendMessage"))).toBe(false);
     expect(isToolAllowedInPlanMode(extension(PLAN_MODE_TOOL))).toBe(true);
@@ -88,6 +89,7 @@ describe("plan mode tool policy", () => {
       extension("SendMessage"),
       extension("AskUserQuestion"),
       extension("Skill"),
+      extension("WebFetch"),
       extension("mcp__write"),
       {
         ...extension("mcp__read"),
@@ -104,6 +106,7 @@ describe("plan mode tool policy", () => {
         "Agent",
         "SendMessage",
         "AskUserQuestion",
+        "WebFetch",
         "mcp__write",
         "mcp__read",
       ],
@@ -115,6 +118,7 @@ describe("plan mode tool policy", () => {
       "powershell",
       "Agent",
       "AskUserQuestion",
+      "WebFetch",
       "mcp__read",
       PLAN_MODE_TOOL,
     ]);
