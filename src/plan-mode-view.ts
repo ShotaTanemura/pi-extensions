@@ -7,7 +7,10 @@ export interface PlanReviewResult {
   action: PlanReviewAction;
 }
 
-const REVIEW_OPTIONS: readonly { action: PlanReviewAction; label: string }[] = [
+export const PLAN_REVIEW_OPTIONS: readonly {
+  action: PlanReviewAction;
+  label: string;
+}[] = [
   { action: "execute", label: "Execute" },
   { action: "keep", label: "Keep planning" },
   { action: "refine", label: "Refine with feedback" },
@@ -79,17 +82,18 @@ export async function showPlanReview(
           matchesKey(data, Key.enter) ||
           matchesKey(data, Key.return)
         ) {
-          finish(REVIEW_OPTIONS[selected]?.action ?? "cancel");
+          finish(PLAN_REVIEW_OPTIONS[selected]?.action ?? "cancel");
           return;
         }
         if (matchesKey(data, Key.left) || matchesKey(data, Key.shift("tab"))) {
           selected =
-            (selected - 1 + REVIEW_OPTIONS.length) % REVIEW_OPTIONS.length;
+            (selected - 1 + PLAN_REVIEW_OPTIONS.length) %
+            PLAN_REVIEW_OPTIONS.length;
           refresh();
           return;
         }
         if (matchesKey(data, Key.right) || matchesKey(data, Key.tab)) {
-          selected = (selected + 1) % REVIEW_OPTIONS.length;
+          selected = (selected + 1) % PLAN_REVIEW_OPTIONS.length;
           refresh();
           return;
         }
@@ -154,7 +158,7 @@ export async function showPlanReview(
           }
         }
         lines.push("");
-        const options = REVIEW_OPTIONS.map((option, index) =>
+        const options = PLAN_REVIEW_OPTIONS.map((option, index) =>
           index === selected
             ? theme.bg("selectedBg", theme.fg("text", ` ${option.label} `))
             : theme.fg("muted", ` ${option.label} `),
