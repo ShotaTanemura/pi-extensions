@@ -660,21 +660,77 @@ function validateTail(args: readonly string[]): string | undefined {
   });
 }
 
+const DATE_VALUE_OPTIONS = new Set(["--date", "--file", "--reference"]);
+const DATE_SET_OPTION = /^--s(?:e(?:t)?)?(?:=|$)/;
+
 function validateDate(args: readonly string[]): string | undefined {
-  return rejectArgsMatching(args, (arg) => {
-    if (
-      arg === "-s" ||
-      arg.startsWith("--set") ||
-      (/^-[^-]/.test(arg) && arg.slice(1).includes("s"))
-    )
-      return `date option ${arg} sets the clock and is blocked in plan mode`;
-    return undefined;
-  });
+  let optionsEnded = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === undefined) break;
+    if (!optionsEnded && arg === "--") {
+      optionsEnded = true;
+      continue;
+    }
+    // date sets the clock from a positional operand, so only +FORMAT operands are read-only.
+    if (optionsEnded || !arg.startsWith("-") || arg === "-") {
+      if (!arg.startsWith("+"))
+        return `date operand ${arg} sets the clock and is blocked in plan mode`;
+      continue;
+    }
+    if (arg.startsWith("--")) {
+      if (DATE_SET_OPTION.test(arg))
+        return `date option ${arg} sets the clock and is blocked in plan mode`;
+      if (DATE_VALUE_OPTIONS.has(arg)) index++;
+      continue;
+    }
+    for (let position = 1; position < arg.length; position++) {
+      const letter = arg.charAt(position);
+      if (letter === "s")
+        return `date option ${arg} sets the clock and is blocked in plan mode`;
+      if (letter === "I") break;
+      if (letter === "d" || letter === "f" || letter === "r") {
+        if (position === arg.length - 1) index++;
+        break;
+      }
+    }
+  }
+  return undefined;
 }
 
+const UNIQ_VALUE_OPTIONS = new Set([
+  "--skip-fields",
+  "--skip-chars",
+  "--check-chars",
+]);
+
 function validateUniq(args: readonly string[]): string | undefined {
-  const positionals = args.filter((arg) => !arg.startsWith("-"));
-  if (positionals.length > 1)
+  let operands = 0;
+  let optionsEnded = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === undefined) break;
+    if (!optionsEnded && arg === "--") {
+      optionsEnded = true;
+      continue;
+    }
+    // A lone "-" is the stdin operand, not an option, and a second operand writes output.
+    if (optionsEnded || !arg.startsWith("-") || arg === "-") {
+      operands++;
+      continue;
+    }
+    if (arg.startsWith("--")) {
+      if (!arg.includes("=") && UNIQ_VALUE_OPTIONS.has(arg)) index++;
+      continue;
+    }
+    for (let position = 1; position < arg.length; position++) {
+      const letter = arg.charAt(position);
+      if (letter !== "f" && letter !== "s" && letter !== "w") continue;
+      if (position === arg.length - 1) index++;
+      break;
+    }
+  }
+  if (operands > 1)
     return "uniq accepts at most one input file because its second file argument writes output in plan mode";
   return undefined;
 }

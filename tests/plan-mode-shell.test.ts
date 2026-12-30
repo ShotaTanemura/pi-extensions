@@ -104,6 +104,13 @@ const REJECTED = [
   "ls *.ts",
   "ls ?",
   "ls [a]",
+  "date 010100002026",
+  "date -u 010100002026",
+  "date -- 010100002026",
+  "date --s=010100002026",
+  "uniq a b",
+  "uniq - out.txt",
+  "uniq -- - out.txt",
 ];
 
 const ALLOWED = [
@@ -196,6 +203,19 @@ git status`,
   'echo "\\$HOME"',
   'echo "a\\`b"',
   'grep "a\\\nb" file',
+  "date",
+  "date +%Y-%m-%d",
+  "date -u +%s",
+  "date -d 'next week' +%F",
+  "date --date=yesterday +%Y",
+  "date -Iseconds",
+  "date -r file +%s",
+  "date -ud now +%s",
+  "uniq file",
+  "uniq -c file",
+  "uniq -f 2 file",
+  "uniq --skip-fields 2 file",
+  "uniq --skip-chars=2 file",
 ];
 
 describe("plan mode shell allowlist", () => {
@@ -241,5 +261,9 @@ describe("plan mode shell allowlist", () => {
     expect(readOnlyShellError("ls 3>&1")).toContain("file descriptor 3");
     expect(readOnlyShellError("ls 3>/dev/null")).toContain("file descriptor 3");
     expect(readOnlyShellError("ls 1>&3")).toContain("fd duplication");
+    expect(readOnlyShellError("date 010100002026")).toContain("sets the clock");
+    expect(readOnlyShellError("uniq - out.txt")).toContain(
+      "second file argument writes output",
+    );
   });
 });
